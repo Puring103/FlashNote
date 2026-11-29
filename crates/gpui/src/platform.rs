@@ -85,6 +85,27 @@ pub(crate) use windows::*;
 #[cfg(any(test, feature = "test-support"))]
 pub use test::{TestDispatcher, TestScreenCaptureSource, TestScreenCaptureStream};
 
+#[cfg(any(windows, target_os = "linux", target_os = "freebsd"))]
+fn find_auxiliary_executable(app: &Path, name: &str) -> Result<PathBuf> {
+    use anyhow::Context as _;
+
+    let name = Path::new(name);
+    anyhow::ensure!(
+        name.file_name() == Some(name.as_os_str()),
+        "auxiliary executable name must be a single file name"
+    );
+    let directory = app.parent().context("application directory is unavailable")?;
+    let path = directory.join(name);
+    #[cfg(windows)]
+    let path = if path.extension().is_none() {
+        path.with_extension("exe")
+    } else {
+        path
+    };
+    anyhow::ensure!(path.is_file(), "auxiliary executable not found: {}", path.display());
+    Ok(path)
+}
+
 /// Returns a background executor for the current platform.
 pub fn background_executor() -> BackgroundExecutor {
     current_platform(true).background_executor()
@@ -175,6 +196,8 @@ pub(crate) fn current_platform(_headless: bool) -> Rc<dyn Platform> {
 }
 
 pub(crate) trait Platform: 'static {
+    #[cfg(target_os = "linux")]
+    fn set_quit_on_last_window_closed(&self, _quit: bool) {}
     fn background_executor(&self) -> BackgroundExecutor;
     fn foreground_executor(&self) -> ForegroundExecutor;
     fn text_system(&self) -> Arc<dyn PlatformTextSystem>;
@@ -562,6 +585,11 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn request_decorations(&self, _decorations: WindowDecorations) {}
     fn show_window_menu(&self, _position: Point<Pixels>) {}
     fn start_window_move(&self) {}
+
+    #[cfg(target_os = "linux")]
+    fn set_always_on_top(&self, _enabled: bool) -> Result<()> {
+        anyhow::bail!("the current Linux compositor does not expose window stacking control")
+    }
     fn start_window_resize(&self, _edge: ResizeEdge) {}
     fn window_decorations(&self) -> Decorations {
         Decorations::Server

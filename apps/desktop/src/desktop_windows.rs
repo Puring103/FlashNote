@@ -1,4 +1,4 @@
-use crate::{platform, ui};
+use crate::{desktop_tray::Tray, platform, ui};
 use gpui::*;
 use std::sync::mpsc::{self, Receiver};
 use suojian::store::Store;
@@ -34,7 +34,7 @@ pub fn migrate_shortcuts(store: &mut Store) -> anyhow::Result<()> {
 pub struct Desktop {
     instance: platform::Instance,
     hotkeys: Receiver<Result<usize, String>>,
-    tray: Option<platform::Tray>,
+    tray: Option<Tray>,
 }
 
 impl Desktop {
@@ -58,7 +58,7 @@ impl Desktop {
         Self {
             instance,
             hotkeys,
-            tray: platform::Tray::new().ok(),
+            tray: Tray::new().ok(),
         }
     }
 

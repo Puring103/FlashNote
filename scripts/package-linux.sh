@@ -28,7 +28,7 @@ FlashNote for Linux (x86_64, built on Ubuntu 24.04)
 
 Run ./flashnote-desktop from a Wayland or X11 session.
 Run ./flashnote --help to see the command-line interface.
-The CLI opens the vault when the desktop application is closed.
+The CLI can use the vault while the desktop application is open or closed.
 The desktop and CLI use the session's Secret Service and an unlocked keyring.
 On Ubuntu 24.04 the runtime libraries are available via:
   sudo apt install libasound2t64 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libvulkan1 mesa-vulkan-drivers

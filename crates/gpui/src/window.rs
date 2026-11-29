@@ -1767,6 +1767,12 @@ impl Window {
         self.platform_window.start_window_move()
     }
 
+    /// Set the window above most other windows on Linux backends that support it.
+    #[cfg(target_os = "linux")]
+    pub fn set_always_on_top(&self, enabled: bool) -> Result<()> {
+        self.platform_window.set_always_on_top(enabled)
+    }
+
     /// When using client side decorations, set this to the width of the invisible decorations (Wayland and X11)
     pub fn set_client_inset(&mut self, inset: Pixels) {
         self.client_inset = Some(inset);

@@ -34,8 +34,9 @@ const MUTED: u32 = 0x68645e;
 const SYNC_DEPLOYMENT_GUIDE: &str = "https://github.com/Puring103/FlashNote#%E8%87%AA%E5%BB%BA%E5%90%8C%E6%AD%A5%E6%9C%8D%E5%8A%A1%E5%99%A8";
 pub type Shared = Rc<RefCell<Runtime>>;
 pub struct Runtime {
-    #[cfg(windows)]
     pub hotkey_requests: Option<mpsc::Sender<crate::platform::HotkeyRequest>>,
+    #[cfg(target_os = "linux")]
+    pub configure_portal_shortcuts: Option<async_channel::Sender<()>>,
     pub store: Store,
     pub generation: usize,
     pub windows: HashMap<String, AnyWindowHandle>,
@@ -72,7 +73,6 @@ pub struct Runtime {
     transcript_jobs: HashMap<String, String>,
 }
 impl Runtime {
-    #[cfg(windows)]
     pub fn has_pending_editor_edits(&self, cx: &App) -> bool {
         self.editors
             .iter()
@@ -91,8 +91,9 @@ impl Runtime {
             Err(_) => "同步配置无法读取，请检查本机密钥与配置文件".into(),
         };
         Self {
-            #[cfg(windows)]
             hotkey_requests: None,
+            #[cfg(target_os = "linux")]
+            configure_portal_shortcuts: None,
             store,
             generation: 0,
             windows: HashMap::new(),
@@ -448,7 +449,6 @@ pub struct View {
     record_started: Option<Instant>,
     recording_block: Option<String>,
     saving_audio: bool,
-    #[cfg(windows)]
     pinned: bool,
     trash: bool,
     transcript_edit: Option<(String, Entity<InputState>)>,
@@ -692,7 +692,6 @@ impl View {
             record_started: None,
             recording_block: None,
             saving_audio: false,
-            #[cfg(windows)]
             pinned: false,
             trash: false,
             transcript_edit: None,
@@ -1016,6 +1015,9 @@ impl View {
             self.result(result);
             return;
         }
+        self.insert_media_reference(bid, cx);
+    }
+    fn insert_media_reference(&mut self, bid: String, cx: &mut Context<Self>) {
         if let Some(saved) = self.current_note() {
             self.edit.observe(&saved);
         }
@@ -1050,6 +1052,10 @@ impl View {
         cx: &mut Context<Self>,
     ) {
         self.flush(cx);
+        if self.edit.is_dirty() || !self.refresh_editor(cx) {
+            self.result(Err(anyhow::anyhow!("请先完成当前编辑，再导入附件")));
+            return;
+        }
         let Some(n) = self.current_note() else {
             let mut note = Note::new();
             note.group_id = self.group.clone().unwrap_or_else(|| DEFAULT_GROUP.into());
@@ -1078,7 +1084,7 @@ impl View {
         match result {
             Ok(_) => {
                 if let Some(block) = self.current_note().and_then(|n| n.blocks.last().cloned()) {
-                    self.insert_media(block, cx);
+                    self.insert_media_reference(block.id().to_string(), cx);
                 }
             }
             Err(e) => self.result(Err(e)),
@@ -1155,7 +1161,7 @@ impl View {
         }
         #[cfg(windows)]
         let html = suojian::remote_images::clipboard_html();
-        #[cfg(target_os = "linux")]
+        #[cfg(not(windows))]
         let html: Option<String> = None;
         if let Some(text) = html
             .as_deref()
@@ -3030,21 +3036,16 @@ impl View {
             .find(|g| g.id == n.group_id)
             .unwrap_or(&groups[0]);
         let group_control = self.group_selector(&n, g, cx);
-        #[cfg(windows)]
-        let pin_button = Some(
-            button("pin-window", if self.pinned { "pin-filled" } else { "pin" })
-                .when(self.pinned, |d| d.bg(rgb(0xd9e3d9)))
-                .on_click(cx.listener(|v, _, w, cx| {
-                    let result = crate::platform::set_pinned(w, !v.pinned);
-                    if result.is_ok() {
-                        v.pinned = !v.pinned;
-                    }
-                    v.result(result);
-                    cx.notify();
-                })),
-        );
-        #[cfg(target_os = "linux")]
-        let pin_button = None::<Stateful<Div>>;
+        let pin_button = button("pin-window", if self.pinned { "pin-filled" } else { "pin" })
+            .when(self.pinned, |d| d.bg(rgb(0xd9e3d9)))
+            .on_click(cx.listener(|v, _, w, cx| {
+                let result = crate::platform::set_pinned(w, !v.pinned);
+                if result.is_ok() {
+                    v.pinned = !v.pinned;
+                }
+                v.result(result);
+                cx.notify();
+            }));
         let mut header = div()
             .flex()
             .items_center()
@@ -3070,7 +3071,7 @@ impl View {
                         }),
                     ),
             )
-            .children(pin_button)
+            .child(pin_button)
             .child(
                 button("note-center", "grid").on_click(cx.listener(|v, _, w, cx| {
                     v.flush(cx);
@@ -4232,7 +4233,6 @@ pub fn open_new(shared: Shared, cx: &mut App) {
     open_new_with_placement(shared, true, cx);
 }
 
-#[cfg(windows)]
 pub fn open_shortcut(shared: Shared, new_note: bool, cx: &mut App) {
     if new_note {
         open_new_with_placement(shared, true, cx);
@@ -4261,7 +4261,6 @@ pub fn open(shared: Shared, screen: Screen, cx: &mut App) {
     let _ = open_with_placement(shared, screen, false, cx);
 }
 
-#[cfg(windows)]
 pub fn open_cli_note(shared: Shared, id: String, cx: &mut App) -> anyhow::Result<()> {
     open_with_placement(shared, Screen::Note(id), false, cx)
 }
@@ -4313,7 +4312,7 @@ fn open_with_placement(
                 (Bounds::centered(None, window_size, cx), None)
             }
         };
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     let (initial_bounds, display_id) = (Bounds::centered(None, window_size, cx), None);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(initial_bounds)),

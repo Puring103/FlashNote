@@ -31,6 +31,33 @@ jobs:
       - name: Run sync server tests
         run: python -m unittest discover -s sync-server -v
 
+  desktop-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang pkg-config dbus-x11 gnome-keyring libasound2-dev libwayland-dev libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - name: Prepare Rust and sync fixtures
+        run: |
+          rustup toolchain install stable --profile minimal
+          python -m pip install -r sync-server/requirements.txt
+      - name: Run Linux desktop and shared core tests
+        run: |
+          dbus-run-session -- bash -eu -c '
+            export XDG_CONFIG_HOME="$RUNNER_TEMP/flashnote-config"
+            export XDG_DATA_HOME="$RUNNER_TEMP/flashnote-data"
+            mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
+            printf "%s\n" flashnote-ci | gnome-keyring-daemon --unlock --components=secrets
+            cargo +stable test --workspace --all-targets --locked
+          '
+
   android:
     runs-on: windows-2025
     steps:

@@ -127,10 +127,11 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
   editId=n?.id ?: ""; revision=n?.revision ?: ""; title=n?.title ?: ""; body=TextFieldValue(n?.source ?: "")
   editGroup=n?.group ?: group.ifEmpty { DEFAULT_GROUP }; original=title+"\u0000"+body.text+"\u0000"+editGroup; editing=true
  }
- LaunchedEffect(foreground, editing, model.account) {
-  if (foreground && !editing && model.account != null) {
+ LaunchedEffect(foreground, editing) {
+  if (foreground && !editing) {
    while (true) {
     model.sync(automatic = true)
+    model.downloadPendingImage()
     delay(4_000)
    }
   }

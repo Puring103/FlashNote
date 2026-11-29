@@ -1,5 +1,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod audio;
+mod desktop_tray;
+#[cfg(not(windows))]
+mod desktop_unix;
 #[cfg(windows)]
 mod desktop_windows;
 mod icons;
@@ -58,7 +61,6 @@ fn main() -> anyhow::Result<()> {
         store.save_note(n)?;
     }
     let mut runtime = ui::Runtime::new(store);
-    #[cfg(windows)]
     let cli_jobs = match suojian::cli_pipe::listen(&root) {
         Ok(jobs) => Some(jobs),
         Err(error) => {
@@ -86,6 +88,8 @@ fn main() -> anyhow::Result<()> {
             }
             #[cfg(windows)]
             let desktop = desktop_windows::Desktop::start(instance, &shared, cx);
+            #[cfg(not(windows))]
+            let mut desktop = desktop_unix::Desktop::start(&shared, cx);
             match (background, center) {
                 (true, _) if cfg!(windows) => {}
                 (true, _) | (_, true) => ui::open(shared.clone(), ui::Screen::Center, cx),
@@ -97,11 +101,9 @@ fn main() -> anyhow::Result<()> {
                         .timer(Duration::from_millis(8))
                         .await;
                     let result = cx.update(|_app| {
-                        #[cfg(windows)]
                         desktop.poll(&shared, _app);
                         let mut runtime = shared.borrow_mut();
                         runtime.drain_jobs();
-                        #[cfg(windows)]
                         if let Some((request, send)) =
                             cli_jobs.as_ref().and_then(|jobs| jobs.try_recv().ok())
                         {

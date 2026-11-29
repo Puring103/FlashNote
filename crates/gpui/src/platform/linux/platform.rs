@@ -94,6 +94,7 @@ pub(crate) struct PlatformHandlers {
 }
 
 pub(crate) struct LinuxCommon {
+    pub(crate) keep_alive_without_windows: bool,
     pub(crate) background_executor: BackgroundExecutor,
     pub(crate) foreground_executor: ForegroundExecutor,
     pub(crate) text_system: Arc<dyn PlatformTextSystem>,
@@ -120,6 +121,7 @@ impl LinuxCommon {
         let background_executor = BackgroundExecutor::new(dispatcher.clone());
 
         let common = LinuxCommon {
+            keep_alive_without_windows: false,
             background_executor,
             foreground_executor: ForegroundExecutor::new(dispatcher),
             text_system,
@@ -135,6 +137,10 @@ impl LinuxCommon {
 }
 
 impl<P: LinuxClient + 'static> Platform for P {
+    #[cfg(target_os = "linux")]
+    fn set_quit_on_last_window_closed(&self, quit: bool) {
+        self.with_common(|common| common.keep_alive_without_windows = !quit);
+    }
     fn background_executor(&self) -> BackgroundExecutor {
         self.with_common(|common| common.background_executor.clone())
     }
@@ -485,10 +491,8 @@ impl<P: LinuxClient + 'static> Platform for P {
         // todo(linux)
     }
 
-    fn path_for_auxiliary_executable(&self, _name: &str) -> Result<PathBuf> {
-        Err(anyhow::Error::msg(
-            "Platform<LinuxPlatform>::path_for_auxiliary_executable is not implemented yet",
-        ))
+    fn path_for_auxiliary_executable(&self, name: &str) -> Result<PathBuf> {
+        crate::platform::find_auxiliary_executable(&self.app_path()?, name)
     }
 
     fn set_cursor_style(&self, style: CursorStyle) {

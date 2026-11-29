@@ -480,49 +480,6 @@ impl Drop for Instance {
     }
 }
 
-pub struct Tray {
-    pub _icon: tray_icon::TrayIcon,
-    pub new: tray_icon::menu::MenuId,
-    pub center: tray_icon::menu::MenuId,
-    pub settings: tray_icon::menu::MenuId,
-    pub quit: tray_icon::menu::MenuId,
-}
-impl Tray {
-    pub fn new() -> Result<Self> {
-        use tray_icon::{
-            Icon, TrayIconBuilder,
-            menu::{Menu, MenuItem},
-        };
-        let menu = Menu::new();
-        let new = MenuItem::new("新建便签", true, None);
-        let center = MenuItem::new("便签中心", true, None);
-        let settings = MenuItem::new("设置", true, None);
-        let quit = MenuItem::new("退出闪记", true, None);
-        menu.append_items(&[&new, &center, &settings, &quit])?;
-        let mut rgba = vec![0u8; 32 * 32 * 4];
-        for y in 3..29 {
-            for x in 3..29 {
-                if x < 15 && y < 15 || x > 17 && y < 15 || x < 15 && y > 17 || x > 17 && y > 17 {
-                    let i = (y * 32 + x) * 4;
-                    rgba[i..i + 4].copy_from_slice(&[35, 76, 80, 255]);
-                }
-            }
-        }
-        let icon = TrayIconBuilder::new()
-            .with_tooltip("闪记 · Ctrl+Alt+N 快速记录")
-            .with_icon(Icon::from_rgba(rgba, 32, 32)?)
-            .with_menu(Box::new(menu))
-            .build()?;
-        Ok(Self {
-            _icon: icon,
-            new: new.id().clone(),
-            center: center.id().clone(),
-            settings: settings.id().clone(),
-            quit: quit.id().clone(),
-        })
-    }
-}
-
 /// Delegate file associations to Explorer, keeping shell extensions out of our process.
 pub fn open_attachment(path: &std::path::Path) -> Result<()> {
     anyhow::ensure!(path.is_file(), "附件文件不存在或无法读取");

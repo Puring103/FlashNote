@@ -23,7 +23,8 @@ data class Attachment(val asset: String, val name: String, val audioBlock: Strin
 data class NoteRevision(val revision: String, val title: String, val source: String, val updated: Long)
 data class Group(val id: String, val name: String, val color: Long = 0x245356)
 data class Note(val id: String, val revision: String, val title: String, val group: String,
- val source: String, val deleted: Boolean, val created: Long, val conflict: String?, val attachments: List<Attachment> = emptyList())
+ val source: String, val deleted: Boolean, val created: Long, val conflict: String?,
+ val attachments: List<Attachment> = emptyList(), val pendingImages: List<String> = emptyList())
 
 class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(app) {
  private val executor = Executors.newSingleThreadExecutor()
@@ -43,6 +44,7 @@ class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(ap
  private var lastSyncAttempt: Long? = null
  private var syncPending = false
  private var foregroundSyncRequested = false
+ private val imageRetries = mutableMapOf<String, Long>()
  var error by mutableStateOf<String?>(null)
  var lastSavedNote: Note? = null; private set
  var message by mutableStateOf<String?>(null)
@@ -51,6 +53,20 @@ class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(ap
  var recordingToken by mutableStateOf<String?>(null); private set
  init { send(JSONObject().put("op","list"),prepare={if(BuildConfig.DEBUG && preview) DesignFixtures.seed(app,root)}) }
  fun foregroundEntered() { foregroundSyncRequested = true }
+
+ fun downloadPendingImage() {
+  if (busy) return
+  val now = SystemClock.elapsedRealtime()
+  imageRetries.values.removeAll { it <= now }
+  for (note in notes) {
+   if (note.deleted) continue
+   val block = note.pendingImages.firstOrNull { it !in imageRetries } ?: continue
+   imageRetries[block] = now + 60_000L
+   send(JSONObject().put("op", "download_image").put("id", note.id)
+    .put("revision", note.revision).put("block", block), quiet = true)
+   return
+  }
+ }
 
  fun sync(automatic: Boolean = false, notify: Boolean = false) {
   if (busy || account == null) return
@@ -86,17 +102,19 @@ class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(ap
     val ns = data.getJSONArray("notes")
     val changed = (0 until ns.length()).map { i ->
      val row=ns.getJSONObject(i); val n=row.getJSONObject("note")
+     val blocks = n.getJSONArray("blocks").let { rows -> List(rows.length()) { rows.getJSONObject(it) } }
      Note(n.getString("id"),n.getString("revision"),n.getString("title"),n.getString("group_id"),
       row.getString("source"), !n.isNull("deleted_at"),n.getLong("created_at"),
       if(n.isNull("conflict_of") || n.optBoolean("conflict_resolved")) null else n.getString("conflict_of"),
-      n.getJSONArray("blocks").let { blocks -> (0 until blocks.length()).map { blocks.getJSONObject(it) }
+      blocks
        .filter { it.has("asset") && it.getString("asset").isNotEmpty() }
        .map {
         val audio = it.optString("kind") == "audio"
         Attachment(it.getString("asset"), it.optString("name", if (audio) "录音.wav" else "附件"),
          if (audio) it.getString("id") else null, if (it.isNull("text")) null else it.getString("text"),
          it.optLong("duration_ms"))
-       } })
+       },
+      blocks.filter { it.optString("kind") == "remote_image" }.map { it.getString("id") })
     }
     if (data.getBoolean("replace_notes")) {
      notes = changed.sortedByDescending { it.created }
@@ -123,7 +141,7 @@ class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(ap
       }
      }
      "login", "logout" -> { synced = false; syncFailed = false; lastSyncAttempt = null }
-     "save", "attach", "group", "delete", "restore", "resolve", "recording", "transcript", "restore_history", "import_zip" -> {
+     "save", "attach", "download_image", "group", "delete", "restore", "resolve", "recording", "transcript", "restore_history", "import_zip" -> {
       synced = false
       syncPending = true
      }
@@ -190,7 +208,7 @@ class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(ap
    })
  }
 
- fun transferFile(token: String) = File(root, "imports/$token")
+ private fun transferFile(token: String) = File(storageRoot, "imports/$token")
 
  fun startRecording() {
   if (recording || recordingToken != null || busy) return
@@ -215,12 +233,15 @@ class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(ap
  }
 
  fun saveRecording(noteId: String, revision: String, title: String, source: String, group: String,
-  token: String, done: () -> Unit) = send(JSONObject().put("op", "recording")
+  token: String, done: () -> Unit) {
+  val file = transferFile(token)
+  send(JSONObject().put("op", "recording")
   .put("id", noteId).put("revision", revision).put("title", title).put("source", source)
-  .put("group", group).put("token", token), transferResult = { transferFile(token).delete() }) {
+  .put("group", group).put("token", token), transferResult = { file.delete() }) {
    recordingToken = null
    done()
   }
+ }
 
  fun saveTranscript(note: Note, item: Attachment, text: String, done: (Note) -> Unit) {
   send(JSONObject().put("op", "transcript").put("id", note.id).put("block", item.audioBlock).put("text", text)) {
@@ -238,8 +259,9 @@ class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(ap
    val i=cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
    if(cursor.moveToFirst() && i>=0) name=cursor.getString(i)
   }
+  val file = transferFile(token)
   send(JSONObject().put("op","attach").put("id",note.id).put("revision",note.revision).put("token",token).put("name",name),prepare={
-   val directory=java.io.File(storageRoot,"imports").apply {mkdirs()}; val file=java.io.File(directory,token)
+   file.parentFile?.mkdirs()
    try {
     app.contentResolver.openInputStream(uri)!!.use { input -> file.outputStream().use { output ->
      val buffer=ByteArray(8192); var total=0L
@@ -251,17 +273,23 @@ class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(ap
  fun openAttachment(item: Attachment) {
   if(busy) return
   busy=true
+  val app = getApplication<Application>()
   viewModelScope.launch {
    try {
-    val data=withContext(worker) {JSONObject(Native.request(root,JSONObject().put("op","asset").put("asset",item.asset).put("name",item.name).toString()))}
-    check(data.getBoolean("ok")) {data.optString("error")}
-    val app=getApplication<Application>()
-    val uri=androidx.core.content.FileProvider.getUriForFile(app,app.packageName+".files",java.io.File(data.getJSONObject("data").getString("file")))
+    val file = withContext(worker) {
+     val data = nativeRequest(JSONObject().put("op", "asset").put("asset", item.asset).put("name", item.name))
+     val source = File(data.getString("file"))
+     val directory = File(app.cacheDir, "shared-attachments").apply { mkdirs() }
+     source.copyTo(File(directory, source.name), overwrite = true)
+    }
+    val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", file)
     val ext=item.name.substringAfterLast('.',"").lowercase()
     val mime=android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
     val intent=android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri,mime).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     app.startActivity(intent)
-   } catch(e: Exception) {error=e.message ?: "无法打开附件"}
+   } catch(e: CancellationException) { throw e }
+   catch(e: android.content.ActivityNotFoundException) { error = "设备上没有可以打开此类附件的应用" }
+   catch(e: Exception) { error = e.message ?: "无法打开附件" }
    finally {busy=false}
   }
  }

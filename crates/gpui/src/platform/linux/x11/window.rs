@@ -64,6 +64,7 @@ x11rb::atom_manager! {
         _NET_WM_STATE_MAXIMIZED_VERT,
         _NET_WM_STATE_MAXIMIZED_HORZ,
         _NET_WM_STATE_FULLSCREEN,
+        _NET_WM_STATE_ABOVE,
         _NET_WM_STATE_HIDDEN,
         _NET_WM_STATE_FOCUSED,
         _NET_ACTIVE_WINDOW,
@@ -313,12 +314,12 @@ impl rwh::HasDisplayHandle for RawWindow {
 
 impl rwh::HasWindowHandle for X11Window {
     fn window_handle(&self) -> Result<rwh::WindowHandle<'_>, rwh::HandleError> {
-        unimplemented!()
+        self.1.window_handle()
     }
 }
 impl rwh::HasDisplayHandle for X11Window {
     fn display_handle(&self) -> Result<rwh::DisplayHandle<'_>, rwh::HandleError> {
-        unimplemented!()
+        self.1.display_handle()
     }
 }
 
@@ -381,7 +382,7 @@ pub(crate) fn handle_connection_error(err: ConnectionError) -> anyhow::Error {
 }
 
 impl X11WindowState {
-    pub fn new(
+    fn new(
         handle: AnyWindowHandle,
         client: X11ClientStatePtr,
         executor: ForegroundExecutor,
@@ -395,7 +396,7 @@ impl X11WindowState {
         scale_factor: f32,
         appearance: WindowAppearance,
         parent_window: Option<xproto::Window>,
-    ) -> anyhow::Result<Self> {
+    ) -> anyhow::Result<(Self, RawWindow)> {
         let x_screen_index = params
             .display_id
             .map_or(x_main_screen_index, |did| did.0 as usize);
@@ -642,15 +643,14 @@ impl X11WindowState {
 
             xcb_flush(xcb);
 
+            let raw_window = RawWindow {
+                connection: as_raw_xcb_connection::AsRawXcbConnection::as_raw_xcb_connection(xcb)
+                    as *mut _,
+                screen_id: x_screen_index,
+                window_id: x_window,
+                visual_id: visual.id,
+            };
             let renderer = {
-                let raw_window = RawWindow {
-                    connection: as_raw_xcb_connection::AsRawXcbConnection::as_raw_xcb_connection(
-                        xcb,
-                    ) as *mut _,
-                    screen_id: x_screen_index,
-                    window_id: x_window,
-                    visual_id: visual.id,
-                };
                 let config = BladeSurfaceConfig {
                     // Note: this has to be done after the GPU init, or otherwise
                     // the sizes are immediately invalidated.
@@ -666,7 +666,7 @@ impl X11WindowState {
 
             let display = Rc::new(X11Display::new(xcb, scale_factor, x_screen_index)?);
 
-            Ok(Self {
+            let state = Self {
                 client,
                 executor,
                 display,
@@ -692,7 +692,8 @@ impl X11WindowState {
                 edge_constraints: None,
                 counter_id: sync_request_counter,
                 last_sync_counter: None,
-            })
+            };
+            Ok((state, raw_window))
         });
 
         if setup_result.is_err() {
@@ -715,7 +716,8 @@ impl X11WindowState {
     }
 }
 
-pub(crate) struct X11Window(pub X11WindowStatePtr);
+// The state pointer retains the XCB connection used by the raw handles.
+pub(crate) struct X11Window(pub X11WindowStatePtr, RawWindow);
 
 impl Drop for X11Window {
     fn drop(&mut self) {
@@ -754,8 +756,10 @@ impl Drop for X11Window {
 }
 
 enum WmHintPropertyState {
-    // Remove = 0,
-    // Add = 1,
+    #[cfg(target_os = "linux")]
+    Remove = 0,
+    #[cfg(target_os = "linux")]
+    Add = 1,
     Toggle = 2,
 }
 
@@ -775,22 +779,23 @@ impl X11Window {
         appearance: WindowAppearance,
         parent_window: Option<xproto::Window>,
     ) -> anyhow::Result<Self> {
+        let (state, raw_window) = X11WindowState::new(
+            handle,
+            client,
+            executor,
+            gpu_context,
+            params,
+            xcb,
+            client_side_decorations_supported,
+            x_main_screen_index,
+            x_window,
+            atoms,
+            scale_factor,
+            appearance,
+            parent_window,
+        )?;
         let ptr = X11WindowStatePtr {
-            state: Rc::new(RefCell::new(X11WindowState::new(
-                handle,
-                client,
-                executor,
-                gpu_context,
-                params,
-                xcb,
-                client_side_decorations_supported,
-                x_main_screen_index,
-                x_window,
-                atoms,
-                scale_factor,
-                appearance,
-                parent_window,
-            )?)),
+            state: Rc::new(RefCell::new(state)),
             callbacks: Rc::new(RefCell::new(Callbacks::default())),
             xcb: xcb.clone(),
             x_window,
@@ -799,7 +804,7 @@ impl X11Window {
         let state = ptr.state.borrow_mut();
         ptr.set_wm_properties(state)?;
 
-        Ok(Self(ptr))
+        Ok(Self(ptr, raw_window))
     }
 
     fn set_wm_hints<C: Display + Send + Sync + 'static, F: FnOnce() -> C>(
@@ -1414,6 +1419,13 @@ impl PlatformWindow for X11Window {
             state.atoms._NET_WM_STATE_MAXIMIZED_HORZ,
         )
         .log_err();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn set_always_on_top(&self, enabled: bool) -> anyhow::Result<()> {
+        let atom = self.0.state.borrow().atoms._NET_WM_STATE_ABOVE;
+        let action = if enabled { WmHintPropertyState::Add } else { WmHintPropertyState::Remove };
+        self.set_wm_hints(|| "X11 failed to change window stacking", action, atom, xproto::AtomEnum::NONE.into())
     }
 
     fn toggle_fullscreen(&self) {

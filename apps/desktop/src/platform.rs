@@ -7,3 +7,6 @@ mod windows;
 pub use linux::*;
 #[cfg(windows)]
 pub use windows::*;
+
+#[cfg(not(windows))]
+pub use crate::desktop_unix::{HotkeyRequest, parse_shortcut};

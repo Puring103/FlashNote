@@ -132,8 +132,7 @@ enum Notes {
         #[arg(long, value_name = "DIR")]
         out: PathBuf,
     },
-    /// 在 Windows 桌面端打开指定便签
-    #[cfg(windows)]
+    /// 在桌面端打开指定便签
     Open { id: String },
 }
 
@@ -302,9 +301,7 @@ impl Body {
 }
 
 fn dispatch(root: &Path, request: Request) -> Reply {
-    #[cfg(windows)]
     let pipe = suojian::cli_pipe::name(root).map_err(CliError::io)?;
-    #[cfg(windows)]
     if let Some(reply) = suojian::cli_pipe::call(&pipe, &request).map_err(pipe_error)? {
         return reply;
     }
@@ -314,7 +311,6 @@ fn dispatch(root: &Path, request: Request) -> Reply {
     let mut store = match suojian::profiles::open(root.to_owned()) {
         Ok(store) => store,
         Err(error) if error.is::<StoreBusy>() => {
-            #[cfg(windows)]
             if let Some(reply) = suojian::cli_pipe::call(&pipe, &request).map_err(pipe_error)? {
                 return reply;
             }
@@ -325,7 +321,6 @@ fn dispatch(root: &Path, request: Request) -> Reply {
     cli::execute(&mut store, request)
 }
 
-#[cfg(windows)]
 fn pipe_error(error: io::Error) -> CliError {
     if error.kind() == io::ErrorKind::WouldBlock {
         CliError::new(ErrorKind::Busy, "闪记正在处理另一条命令，请稍后重试")
@@ -341,7 +336,6 @@ fn absolute_paths(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, CliError> {
         .collect()
 }
 
-#[cfg(windows)]
 fn open_note(root: &Path, id: String) -> Reply {
     use std::{
         process::{Command, Stdio},
@@ -360,7 +354,11 @@ fn open_note(root: &Path, id: String) -> Reply {
     let directory = exe
         .parent()
         .ok_or_else(|| CliError::io("无法确定闪记安装目录"))?;
-    let desktop = ["闪记.exe", "索笺.exe", "suojian.exe"]
+    #[cfg(windows)]
+    let executables = ["闪记.exe", "索笺.exe", "suojian.exe"];
+    #[cfg(not(windows))]
+    let executables = ["flashnote-desktop", "suojian"];
+    let desktop = executables
         .into_iter()
         .map(|name| directory.join(name))
         .find(|path| path.is_file())
@@ -556,7 +554,6 @@ fn run(command: Command, root: &Path) -> Result<(Value, Output), CliError> {
                 )
             }
             Notes::Export { ids, out } => return export_notes(root, ids, &out),
-            #[cfg(windows)]
             Notes::Open { id } => return Ok((open_note(root, id)?, Output::Id)),
         },
         Command::Groups {

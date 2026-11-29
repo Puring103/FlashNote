@@ -750,6 +750,12 @@ impl App {
         self.platform.quit();
     }
 
+    /// Configure whether closing all Linux windows ends the application event loop.
+    #[cfg(target_os = "linux")]
+    pub fn set_quit_on_last_window_closed(&self, quit: bool) {
+        self.platform.set_quit_on_last_window_closed(quit);
+    }
+
     /// Schedules all windows in the application to be redrawn. This can be called
     /// multiple times in an update cycle and still result in a single redraw.
     pub fn refresh_windows(&mut self) {

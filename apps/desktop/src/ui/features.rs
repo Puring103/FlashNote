@@ -430,16 +430,12 @@ impl View {
             )
             .into_any_element()
     }
-    #[cfg(target_os = "linux")]
-    pub(super) fn general_panel(&self, _: &mut Context<Self>) -> AnyElement {
-        div()
-            .child("托盘、自启动和全局快捷键正在适配")
-            .into_any_element()
-    }
-
-    #[cfg(windows)]
     pub(super) fn general_panel(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
+        #[cfg(windows)]
+        let login_label = "开机静默启动（仅驻留托盘）";
+        #[cfg(not(windows))]
+        let login_label = "登录时打开便签中心";
+        let panel = div()
             .flex()
             .flex_col()
             .gap_3()
@@ -455,7 +451,7 @@ impl View {
                     .child(
                         toggle_row(
                             "start-on-login",
-                            "开机静默启动（仅驻留托盘）",
+                            login_label,
                             crate::platform::start_on_login_enabled(),
                         )
                         .on_click(cx.listener(|v, _, _, cx| {
@@ -483,9 +479,9 @@ impl View {
                             })),
                         ),
                     ),
-            )
-            .child(settings_heading("快捷键"))
-            .child(
+            );
+        let panel = panel.when(self.shared.borrow().hotkey_requests.is_some(), |panel| {
+            panel.child(settings_heading("快捷键")).child(
                 div()
                     .flex()
                     .items_center()
@@ -519,9 +515,24 @@ impl View {
                             .on_click(cx.listener(|v, _, w, cx| v.shortcut_dialog(w, cx))),
                     ),
             )
-            .into_any_element()
+        });
+        #[cfg(target_os = "linux")]
+        let panel = panel.when(
+            self.shared.borrow().configure_portal_shortcuts.is_some(),
+            |panel| {
+                panel.child(settings_heading("快捷键")).child(
+                    label_button("configure-wayland-shortcuts", "在系统设置中管理全局快捷键")
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            if let Some(sender) = &v.shared.borrow().configure_portal_shortcuts {
+                                let _ = sender.try_send(());
+                            }
+                            cx.notify();
+                        })),
+                )
+            },
+        );
+        panel.into_any_element()
     }
-    #[cfg(windows)]
     fn shortcut_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let new =
             cx.new(|cx| InputState::new(w, cx).default_value(self.settings.new_shortcut.clone()));

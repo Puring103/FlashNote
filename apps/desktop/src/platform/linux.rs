@@ -1,12 +1,23 @@
 use anyhow::{Context, Result};
 use gpui::Window;
-use std::{path::Path, process::Command};
+use std::{
+    fs,
+    io::{ErrorKind, Write},
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 pub const UI_FONT: &str = "Noto Sans CJK SC";
 
 pub fn drag_window(window: &Window) -> Result<()> {
     window.start_window_move();
     Ok(())
+}
+
+pub fn set_pinned(window: &Window, pinned: bool) -> Result<()> {
+    window
+        .set_always_on_top(pinned)
+        .context("当前桌面环境不支持闪记设置窗口置顶")
 }
 
 pub fn open_attachment(path: &Path) -> Result<()> {
@@ -24,4 +35,50 @@ pub fn open_location(path: &Path) -> Result<()> {
 
 pub fn quiet_command(program: &str) -> Command {
     Command::new(program)
+}
+
+fn autostart_entry() -> Result<PathBuf> {
+    let dirs = directories::BaseDirs::new().context("无法定位当前用户的配置目录")?;
+    Ok(dirs
+        .config_dir()
+        .join("autostart/com.noteharbor.flashnote.desktop"))
+}
+
+pub fn start_on_login_enabled() -> bool {
+    autostart_entry().is_ok_and(|path| path.is_file())
+}
+
+pub fn set_start_on_login(enabled: bool) -> Result<()> {
+    let entry = autostart_entry()?;
+    if !enabled {
+        return match fs::remove_file(&entry) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error).context("无法移除登录启动配置"),
+        };
+    }
+
+    let executable = std::env::current_exe()?;
+    let executable = executable.to_str().context("程序路径不是有效的 UTF-8")?;
+    anyhow::ensure!(
+        !executable.contains(['\n', '\r']),
+        "程序路径包含换行，无法写入登录启动配置"
+    );
+    // The desktop entry value is unescaped before the Exec parser reads its quotes.
+    let executable = executable
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('$', "\\$")
+        .replace('`', "\\`")
+        .replace('\\', "\\\\")
+        .replace('%', "%%");
+    let directory = entry.parent().context("无法定位登录启动目录")?;
+    fs::create_dir_all(directory).context("无法创建登录启动目录")?;
+    let mut file = tempfile::NamedTempFile::new_in(directory)?;
+    writeln!(
+        file,
+        "[Desktop Entry]\nType=Application\nName=FlashNote\nExec=\"{executable}\" --center"
+    )?;
+    file.persist(&entry).context("无法保存登录启动配置")?;
+    Ok(())
 }

@@ -97,6 +97,20 @@ fn dispatch_request(s: &mut Store, request: &str) -> Result<Value> {
             let _ = std::fs::remove_file(path);
             result?;
         }
+        "download_image" => {
+            let n = note(s, &v)?;
+            ensure!(n.deleted_at.is_none(), "便签已移入回收站");
+            let bid = field(&v, "block")?;
+            let Some(Block::RemoteImage { url, .. }) =
+                n.blocks.iter().find(|block| block.id() == bid)
+            else {
+                bail!("待下载图片不存在");
+            };
+            let image = suojian_core::remote_images::download(url)?;
+            if s.complete_remote_image(&n.id, bid, url, image)? {
+                changed.push(n.id);
+            }
+        }
         "recording" => {
             let mut n = if field(&v, "id")?.is_empty() {
                 Note::new()
@@ -343,6 +357,51 @@ mod android {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+    #[test]
+    fn mobile_downloads_pending_image_without_replacing_other_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path().to_path_buf()).unwrap();
+        let mut note = Note::new();
+        let nid = note.id.clone();
+        let bid = id();
+        let image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQ13UGAADmAIgHOksAAAAAAElFTkSuQmCC";
+        note.blocks.push(Block::RemoteImage {
+            id: bid.clone(),
+            url: format!("data:image/png;base64,{image}"),
+            name: "网页图片".into(),
+        });
+        store.save_note(note).unwrap();
+        let revision = store
+            .notes
+            .iter()
+            .find(|n| n.id == nid)
+            .unwrap()
+            .revision
+            .clone();
+        let response = dispatch_request(
+            &mut store,
+            &json!({
+                "op": "download_image", "id": nid, "revision": revision, "block": bid,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(response["replace_notes"], false);
+        let note = &response["notes"][0]["note"];
+        let image = note["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|block| block["id"] == bid)
+            .unwrap();
+        assert_eq!(image["kind"], "image");
+        assert!(
+            store
+                .asset(image["asset"].as_str().unwrap())
+                .unwrap()
+                .starts_with(b"\x89PNG\r\n\x1a\n")
+        );
+    }
     #[test]
     fn mobile_group_colors_survive_reload_and_reject_invalid_values() {
         let dir = tempfile::tempdir().unwrap();
