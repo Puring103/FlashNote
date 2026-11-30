@@ -44,6 +44,7 @@ pub struct Config {
 pub struct Connection {
     pub config: Config,
     pub key: VaultKey,
+    pub needs_recovery_backup: bool,
 }
 
 /// 服务端仅在验证账号归属后返回；调用方把主密钥写入本机 DPAPI。
@@ -346,6 +347,7 @@ pub fn account_with_session(url: &str, session: auth::Session) -> Result<Connect
     let mut key = VaultKey(zeroize::Zeroizing::new([0; 32]));
     key.0.copy_from_slice(&plain);
     Ok(Connection {
+        needs_recovery_backup: false,
         config: Config {
             e2ee: false,
             version: 3,
@@ -455,6 +457,7 @@ fn open_vault(
             "请为其他账户使用独立资料目录"
         );
     }
+    let needs_recovery_backup = info.fingerprint.is_none();
     let mut entropy = zeroize::Zeroizing::new([0u8; 16]);
     if !words.trim().is_empty() {
         ensure!(
@@ -501,6 +504,7 @@ fn open_vault(
     );
     Ok(Connection {
         key,
+        needs_recovery_backup,
         config: Config {
             version: 3,
             url: url.into(),

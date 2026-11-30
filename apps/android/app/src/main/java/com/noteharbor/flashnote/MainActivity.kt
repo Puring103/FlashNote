@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,13 +33,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -106,26 +107,94 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
  var revision by rememberSaveable { mutableStateOf("") }
  var original by rememberSaveable { mutableStateOf("") }
  var title by rememberSaveable { mutableStateOf("") }
- var body by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
- val source = body.text
+ var draft by rememberSaveable(stateSaver = Saver<RichDraft, String>({ it.source }, { RichDraft(it) })) {
+  mutableStateOf(RichDraft())
+ }
+ val source = draft.source
+ var activePart by remember(draft) { mutableStateOf(draft.parts.first()) }
+ var focusNewNote by rememberSaveable { mutableStateOf(false) }
+ val keyboard = LocalSoftwareKeyboardController.current
+ val windowFocused = LocalWindowInfo.current.isWindowFocused
+ LaunchedEffect(editing, focusNewNote, windowFocused, foreground) {
+  if (editing && focusNewNote && windowFocused && foreground) {
+   withFrameNanos { }
+   activePart.focus.requestFocus()
+   keyboard?.show()
+   focusNewNote = false
+  }
+ }
  var editGroup by rememberSaveable { mutableStateOf(DEFAULT_GROUP) }
  var showGroup by remember { mutableStateOf(false) }
  var groupName by remember { mutableStateOf("") }
  var groupColor by remember {mutableStateOf(0x245356L)}
  var confirmLeave by remember { mutableStateOf(false) }
- var revisions by remember { mutableStateOf<List<NoteRevision>?>(null) }
- var selectedRevision by remember { mutableStateOf<NoteRevision?>(null) }
  var transcribing by remember { mutableStateOf<String?>(null) }
- val audioPlayer = remember { EditorAudioPlayer() }
+ val audioPlayer = remember(model) { NoteAudioPlayer { model.error = "无法播放音频" } }
+ val expandedAudio = remember { mutableStateMapOf<String, Boolean>() }
  val availableTranscription = remember(context) { canTranscribe(context) }
  DisposableEffect(audioPlayer) { onDispose { audioPlayer.stop() } }
- LaunchedEffect(foreground, editing) { if (!foreground || !editing) audioPlayer.stop() }
+ LaunchedEffect(foreground, page, trash) { if (!foreground || page != "notes" || trash) audioPlayer.stop() }
  val recordingActive = model.recording || model.recordingToken != null
  val editorBusy = model.busy || recordingActive || transcribing != null
  val dirty=editing && original != title+"\u0000"+source+"\u0000"+editGroup
+ var loadedSource by rememberSaveable { mutableStateOf("") }
+ fun loadDraft(next: String) {
+  draft = RichDraft(next)
+  loadedSource = next
+ }
+ fun saveTranscript(note: Note, item: Attachment, text: String, edit: Boolean, done: () -> Unit = {}) {
+  model.saveTranscript(note, item, text, edit) { updated ->
+   if (editing && editId == updated.id) revision = updated.revision
+   done()
+  }
+ }
+ fun startTranscription(note: Note, item: Attachment) {
+  audioPlayer.stop()
+  transcribing = item.asset
+  scope.launch {
+   try {
+    val text = transcribe(context, model.assetRoot.resolve(item.asset))
+    saveTranscript(note, item, text, edit = false)
+   } catch (e: CancellationException) { throw e }
+   catch (e: Exception) { model.error = e.message ?: "转写失败，录音已保留" }
+   finally { transcribing = null }
+  }
+ }
+ val attachment: @Composable (Note, MarkdownPart, Boolean) -> Unit = { note, part, allowChanges ->
+  val item = note.attachments.find { it.id == part.mediaId }
+  Column(Modifier.fillMaxWidth().padding(start = (part.depth * 16).coerceAtMost(80).dp)) {
+   when {
+    item == null && part.mediaId in note.pendingImages ->
+     Text("图片等待下载，联网后自动保存到本机", color = Muted, fontSize = 13.sp)
+    item?.isImage == true ->
+     NoteThumbnail(item, root = model.assetRoot, modifier = Modifier.fillMaxWidth().height(180.dp)) { model.openAttachment(item) }
+    item?.isAudio == true -> {
+     val allowAudioChanges = allowChanges && !editorBusy
+     AudioCard(
+      item, model.assetRoot.resolve(item.asset), audioPlayer, expandedAudio[item.id] == true,
+      { expandedAudio[item.id] = expandedAudio[item.id] != true }, transcribing == item.asset,
+      if (allowAudioChanges && item.audioBlock != null && availableTranscription) {
+       { startTranscription(note, item) }
+      } else null,
+      if (allowChanges) { text, done ->
+       if (!editorBusy) saveTranscript(note, item, text, edit = true, done = done)
+      } else null,
+     )
+    }
+    item != null -> TextButton(onClick = { model.openAttachment(item) }) {
+     LineIcon("file")
+     Text(item.name, Modifier.padding(start = 8.dp))
+    }
+   }
+  }
+ }
  fun open(n: Note?) {
-  editId=n?.id ?: ""; revision=n?.revision ?: ""; title=n?.title ?: ""; body=TextFieldValue(n?.source ?: "")
-  editGroup=n?.group ?: group.ifEmpty { DEFAULT_GROUP }; original=title+"\u0000"+body.text+"\u0000"+editGroup; editing=true
+  editId=n?.id ?: ""; revision=n?.revision ?: ""; title=n?.title ?: ""
+  loadDraft(n?.source.orEmpty())
+  editGroup=n?.group ?: group.ifEmpty { DEFAULT_GROUP }
+  original=title+"\u0000"+draft.source+"\u0000"+editGroup
+  focusNewNote = n == null
+  editing=true
  }
  LaunchedEffect(foreground, editing) {
   if (foreground && !editing) {
@@ -140,11 +209,11 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
  LaunchedEffect(initialScreen,model.notes) {
   if(initialScreen=="editor" && !previewOpened && model.notes.isNotEmpty()) {previewOpened=true;open(model.notes.first())}
  }
- fun close() { if(editorBusy) return; if(dirty) confirmLeave=true else editing=false }
+ fun close() { if(editorBusy) return; keyboard?.hide(); if(dirty) confirmLeave=true else editing=false }
  fun save() {
   if (editorBusy) return
   val baseline=if(editId.isEmpty()) null else Note(editId,revision,title,editGroup,source,false,0,null)
-  model.save(baseline,title,source,editGroup) { editing=false; model.message="已保存到本机" }
+  model.save(baseline,title,source,editGroup) { keyboard?.hide(); editing=false; model.message="已保存到本机" }
  }
  fun commitRecording(copy: Boolean = false) {
   val token = model.recordingToken ?: return
@@ -152,8 +221,8 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
   model.saveRecording(if (copy) "" else editId, revision, savedTitle, savedSource, savedGroup, token) {
    model.lastSavedNote?.let { note ->
     editId = note.id; revision = note.revision
-    if (body.text == savedSource) body = TextFieldValue(note.source, TextRange(body.selection.end.coerceIn(0, note.source.length)))
-    original = savedTitle + "\u0000" + (model.lastSavedNote?.source ?: savedSource) + "\u0000" + savedGroup
+    loadDraft(note.source)
+    original = savedTitle + "\u0000" + draft.source + "\u0000" + savedGroup
    }
   }
  }
@@ -165,18 +234,18 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
    val updated = model.notes.find { it.id == editId && !it.deleted }
    if (updated != null && updated.revision != revision) {
     revision = updated.revision; title = updated.title; editGroup = updated.group
-    body = TextFieldValue(updated.source, TextRange(body.selection.end.coerceIn(0, updated.source.length)))
-    original = title + "\u0000" + updated.source + "\u0000" + editGroup
+    if (updated.source != loadedSource) loadDraft(updated.source)
+    original = title + "\u0000" + draft.source + "\u0000" + editGroup
    }
   }
  }
- LaunchedEffect(editing,title,source,editGroup,editorBusy) {
-  if(editing && dirty && !editorBusy && model.error==null && (title.isNotBlank() || source.isNotBlank())) {
+ LaunchedEffect(editing,title,source,editGroup,editorBusy,draft.composing) {
+  if(editing && dirty && !editorBusy && !draft.composing && model.error==null && (title.isNotBlank() || source.isNotBlank())) {
    delay(1200)
    val savedTitle=title;val savedSource=source;val savedGroup=editGroup
    val baseline=if(editId.isEmpty()) null else Note(editId,revision,title,editGroup,source,false,0,null)
    model.save(baseline,savedTitle,savedSource,savedGroup) {
-    model.lastSavedNote?.let { n -> editId=n.id;revision=n.revision }
+    model.lastSavedNote?.let { n -> editId=n.id;revision=n.revision;loadedSource=n.source }
     original=savedTitle+"\u0000"+savedSource+"\u0000"+savedGroup
    }
   }
@@ -186,7 +255,7 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
   containerColor=Paper,
   topBar={
    Column(Modifier.statusBarsPadding()) {
-    Row(Modifier.fillMaxWidth().height(62.dp).padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(if (editing) 48.dp else 62.dp).padding(horizontal = if (editing) 8.dp else 20.dp), verticalAlignment = Alignment.CenterVertically) {
      if(editing) {
       IconButton(enabled=!model.busy,onClick={close()}) {LineIcon("back","返回")}
       var chooseGroup by remember {mutableStateOf(false)}
@@ -196,7 +265,18 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
        }
        DropdownMenu(expanded=chooseGroup,onDismissRequest={chooseGroup=false}) {model.groups.forEach {g -> DropdownMenuItem(text={Text(g.name)},onClick={editGroup=g.id;chooseGroup=false})}}
       }
-      Spacer(Modifier.weight(1f))
+      BasicTextField(
+       title, { title = it }, singleLine = true,
+       modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+       textStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = TextInk),
+       cursorBrush = SolidColor(Ink),
+       decorationBox = { inner ->
+        Box {
+         if (title.isEmpty()) Text("标题", fontSize = 14.sp, color = Muted, maxLines = 1)
+         inner()
+        }
+       },
+      )
       Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {if(!dirty && !model.busy) LineIcon("tick",modifier=Modifier.size(14.dp));Text(if(model.busy) "保存中…" else if(dirty) "未保存" else "已保存",fontSize=11.sp,color=Muted)}
       TextButton(enabled=!editorBusy,onClick={save()}) {Text("完成")}
      } else {
@@ -217,54 +297,57 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
    }
   },
   bottomBar={ if(!editing) {
-   Column {HorizontalDivider(color=Edge)
-    Row(Modifier.fillMaxWidth().background(Paper).navigationBarsPadding().height(56.dp),horizontalArrangement=Arrangement.SpaceEvenly) {
-     listOf("notes" to "便签","groups" to "分组","me" to "我的").forEach { (key,label) ->
-      val selected=page==key
-      Column(Modifier.weight(1f).fillMaxHeight().clickable {page=key;settings=key=="me";trash=false}.padding(top=7.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(3.dp)) {
-       LineIcon(when(key){"notes"->"note";"groups"->"folder";else->"user"},label,color=if(selected) Ink else Muted,modifier=Modifier.size(21.dp))
-       Text(label,fontSize=12.sp,color=if(selected) Ink else Muted,fontWeight=if(selected) FontWeight.SemiBold else FontWeight.Normal)
+   val showCreate = !settings && page == "notes" && !trash
+   Box(Modifier.fillMaxWidth().background(Paper).navigationBarsPadding()) {
+    Column(Modifier.padding(top = if (showCreate) 12.dp else 0.dp)) {
+     HorizontalDivider(color = Edge)
+     Row(Modifier.fillMaxWidth().height(56.dp).padding(end = if (showCreate) 68.dp else 0.dp),
+      verticalAlignment = Alignment.CenterVertically) {
+      listOf("notes" to "便签", "groups" to "分组", "me" to "我的").forEach { (key, label) ->
+       val selected = page == key
+       Column(Modifier.weight(1f).fillMaxHeight().clickable {
+        keyboard?.hide(); page = key; settings = key == "me"; trash = false
+       }, horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+        LineIcon(when (key) { "notes" -> "note"; "groups" -> "folder"; else -> "user" },
+         label, color = if (selected) Ink else Muted, modifier = Modifier.size(21.dp))
+        Text(label, fontSize = 12.sp, color = if (selected) Ink else Muted,
+         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+       }
       }
      }
     }
+    if (showCreate) {
+     FloatingActionButton(
+      onClick = { open(null) },
+      modifier = Modifier.align(Alignment.TopEnd).padding(end = 10.dp).size(48.dp),
+      shape = CircleShape,
+      containerColor = Ink,
+      contentColor = CardPaper,
+      elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
+     ) { LineIcon("plus", "新建便签", Modifier.size(25.dp), CardPaper) }
+    }
    }
   }},
-  floatingActionButton={if(!editing && !settings && page=="notes" && !trash) FloatingActionButton(onClick={open(null)},modifier=Modifier.size(52.dp),shape=CircleShape,containerColor=Ink,contentColor=CardPaper,elevation=FloatingActionButtonDefaults.elevation(defaultElevation=2.dp,pressedElevation=3.dp)) {LineIcon("plus","新建便签",Modifier.size(27.dp),CardPaper)}}
- ) { padding ->
-  Column(Modifier.fillMaxSize().padding(padding).imePadding().padding(bottom=if(!editing && !settings && page=="notes" && !trash) 68.dp else 0.dp)) {
+) { padding ->
+  Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
    if(editing) {
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=24.dp)) {
+    HorizontalDivider(color = Edge)
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
      Spacer(Modifier.height(12.dp))
-     BasicTextField(title,{title=it},textStyle=TextStyle(fontSize=25.sp,fontWeight=FontWeight.Bold,color=TextInk),cursorBrush=SolidColor(Ink),modifier=Modifier.fillMaxWidth(),decorationBox={inner -> if(title.isEmpty()) Text("无标题便签",fontSize=25.sp,color=Muted);inner()})
-     Row(Modifier.padding(top=12.dp,bottom=20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {LineIcon("calendar",modifier=Modifier.size(15.dp),color=Muted);Text(SimpleDateFormat("yyyy年M月d日  EEEE",Locale.CHINA).format(Date(model.notes.find {it.id==editId}?.created ?: System.currentTimeMillis())),fontSize=12.sp,color=Muted)}
-     BasicTextField(body,{body=it},visualTransformation=remember {PaperMarkdownTransformation()},textStyle=TextStyle(fontSize=16.sp,lineHeight=27.sp,color=TextInk),cursorBrush=SolidColor(Ink),modifier=Modifier.fillMaxWidth().heightIn(min=140.dp),readOnly=recordingActive,decorationBox={inner -> if(source.isEmpty()) Text("写下此刻的想法…",color=Muted,fontSize=17.sp);inner()})
      val editedNote = model.notes.find { it.id == editId }
-     editedNote?.attachments?.forEach {a ->
-      if(a.isImage) NoteThumbnail(a,root=model.assetRoot,modifier=Modifier.fillMaxWidth().height(180.dp)) {model.openAttachment(a)}
-      else if (a.audioBlock != null) {
-       Row(verticalAlignment = Alignment.CenterVertically) {
-        val playing = audioPlayer.playing == a.asset
-        TextButton(enabled = !editorBusy, onClick = {
-         runCatching { audioPlayer.toggle(model.assetRoot, a.asset) }.onFailure { model.error = "无法播放录音" }
-        }) { LineIcon(if (playing) "stop" else "play"); Text(if (playing) "  停止播放" else "  播放录音") }
-        val seconds = a.durationMs / 1000
-        Text("%d:%02d".format(seconds / 60, seconds % 60), fontSize = 12.sp, color = Muted)
-        if (a.transcript == null && availableTranscription) TextButton(enabled = !editorBusy, onClick = {
-         audioPlayer.stop()
-         transcribing = a.asset
-         scope.launch {
-          try {
-           val text = transcribe(context, model.assetRoot.resolve(a.asset))
-           model.saveTranscript(editedNote, a, text) { updated -> revision = updated.revision }
-          } catch (e: CancellationException) { throw e }
-          catch (e: Exception) { model.error = e.message ?: "转写失败，录音已保留" }
-          finally { transcribing = null }
+     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      for (part in draft.parts) {
+       key(part) {
+        if (part.mediaId == null) {
+         RichMarkdownField(part, draft.parts.size == 1, recordingActive, { activePart = part }) {
+          model.error = it ?: "无法编辑正文"
          }
-        }) { Text(if (transcribing == a.asset) "正在转写…" else "离线转写") }
+        } else if (editedNote != null) {
+         attachment(editedNote, part, true)
+        }
        }
-       a.transcript?.let { Text(it, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = TextInk) }
       }
-      else TextButton(enabled = !editorBusy, onClick={model.openAttachment(a)}) {LineIcon("file");Text("  "+a.name)}
      }
      if (model.recordingToken != null && !model.busy) Row {
       TextButton(onClick = { model.error = null; commitRecording() }) { Text("保存录音") }
@@ -274,22 +357,33 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
      Spacer(Modifier.height(32.dp))
     }
     HorizontalDivider(color=Edge)
-    Row(Modifier.fillMaxWidth().navigationBarsPadding().horizontalScroll(rememberScrollState()).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
-     listOf("bold" to "加粗", "italic" to "斜体", "check" to "待办", "list" to "列表").forEach { (icon, label) ->
-      IconButton(enabled = !recordingActive, onClick = { body = formatSelection(body, icon) }) { LineIcon(icon, label) }
+    Row(
+     Modifier.fillMaxWidth().navigationBarsPadding().height(44.dp).padding(horizontal = 4.dp),
+     verticalAlignment = Alignment.CenterVertically,
+    ) {
+     listOf("bold" to "加粗", "italic" to "斜体", "check" to "待办", "list" to "无序列表",
+      "ordered" to "有序列表", "quote" to "引用", "code" to "代码块", "link" to "链接").forEach { (icon, label) ->
+      EditorToolbarButton(icon, label, enabled = !recordingActive) {
+       runCatching { activePart.apply(icon) }.onFailure { model.error = it.message }
+       activePart.focus.requestFocus()
+       keyboard?.show()
+      }
      }
-     IconButton(enabled=!editorBusy && editId.isNotEmpty() && !dirty,onClick={attachTo=model.notes.find {it.id==editId};picker.launch(arrayOf("*/*"))}) {LineIcon("image","添加图片或附件")}
-     IconButton(enabled = model.recording || !editorBusy, onClick = {
+     EditorToolbarButton("file", "添加图片或附件", enabled = !editorBusy && editId.isNotEmpty() && !dirty) {
+      attachTo = model.notes.find { it.id == editId }
+      picker.launch(arrayOf("*/*"))
+     }
+     EditorToolbarButton(
+      if (model.recording) "stop" else "mic", if (model.recording) "停止录音" else "录音",
+      enabled = model.recording || !editorBusy,
+     ) {
       if (model.recording) model.stopRecording()
       else {
        audioPlayer.stop()
        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) model.startRecording()
        else requestMic.launch(Manifest.permission.RECORD_AUDIO)
       }
-     }) { LineIcon(if (model.recording) "stop" else "mic", if (model.recording) "停止录音" else "录音") }
-     IconButton(enabled = !editorBusy && !dirty && editId.isNotEmpty(), onClick = {
-      model.history(editId) { rows -> revisions = rows.filter { it.revision != revision } }
-     }) { LineIcon("history", "历史版本") }
+     }
     }
    } else if(settings) AccountSettings(model)
    else if(page=="groups") {
@@ -312,35 +406,63 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
      if(trash) TextButton(onClick={trash=false}) {Text("返回便签")}
     }
     val shown=model.notes.filter {it.deleted==trash && (trash || group.isEmpty() || it.group==group) && (it.title+"\n"+it.source).contains(query,ignoreCase=true)}
-    LazyColumn(contentPadding=PaddingValues(start=20.dp,end=20.dp,top=4.dp,bottom=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    LazyColumn(modifier=Modifier.weight(1f),contentPadding=PaddingValues(start=20.dp,end=20.dp,top=4.dp,bottom=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
      if(shown.isEmpty()) item {Column(Modifier.fillMaxWidth().padding(top=70.dp),horizontalAlignment=Alignment.CenterHorizontally) {LineIcon("note",color=Muted.copy(alpha=.55f),modifier=Modifier.size(28.dp));Text(if(trash) "回收站是空的" else if(query.isNotEmpty()) "没有找到相关便签" else "暂无便签",fontSize=16.sp,modifier=Modifier.padding(top=14.dp));Text(if(trash) "恢复的便签会回到原分组" else "点击 ＋ 新建便签",fontSize=13.sp,color=Muted,modifier=Modifier.padding(top=8.dp))}}
      items(shown,key={it.id}) {n ->
       val category=model.groups.find {it.id==n.group}
       var menu by remember {mutableStateOf(false)}
-      IndexPaper(Color((category?.color ?: 0x245356) or 0xFF000000),onClick={if(!trash && !model.busy) open(n)}) {
-       Column(Modifier.padding(start=17.dp,end=16.dp,top=13.dp,bottom=13.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) {
-         Text(n.title.ifBlank {"无标题便签"},fontSize=18.sp,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
-         Box {IconButton(onClick={menu=true},modifier=Modifier.size(28.dp)) {LineIcon("more","便签操作",color=Muted,modifier=Modifier.size(18.dp))}
-          DropdownMenu(menu,{menu=false}) {
-           if(!trash) DropdownMenuItem(text={Text("添加附件")},onClick={menu=false;attachTo=n;picker.launch(arrayOf("*/*"))},enabled=!model.busy)
-           DropdownMenuItem(text={Text(if(trash) "恢复便签" else "移入回收站")},onClick={menu=false;model.change(n,if(trash) "restore" else "delete")},enabled=!model.busy)
+      Surface(
+       onClick = { if (!trash && !model.busy) open(n) },
+       modifier = Modifier.fillMaxWidth(),
+       color = CardPaper, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, Edge),
+      ) {
+       Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+         Box(Modifier.size(width = 3.dp, height = 16.dp)
+          .background(Color((category?.color ?: 0x245356) or 0xFF000000), RoundedCornerShape(1.dp)))
+         Text(category?.name ?: "默认", Modifier.padding(start = 8.dp).weight(1f), color = Muted, fontSize = 13.sp)
+         Text(SimpleDateFormat("MM/dd", Locale.CHINA).format(Date(n.created)), color = Muted, fontSize = 11.sp)
+         Box {
+          IconButton(onClick = { menu = true }, modifier = Modifier.size(28.dp)) {
+           LineIcon("more", "便签操作", Modifier.size(18.dp), Muted)
+          }
+          DropdownMenu(menu, { menu = false }) {
+           if (!trash) DropdownMenuItem(
+            text = { Text("添加附件") },
+            onClick = { menu = false; attachTo = n; picker.launch(arrayOf("*/*")) },
+            enabled = !model.busy,
+           )
+           DropdownMenuItem(
+            text = { Text(if (trash) "恢复便签" else "移入回收站") },
+            onClick = { menu = false; model.change(n, if (trash) "restore" else "delete") },
+            enabled = !model.busy,
+           )
           }
          }
         }
-        Spacer(Modifier.height(7.dp))
-        val image=n.attachments.firstOrNull {it.isImage}
-        Row(horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically) {
-         NoteExcerpt(n.source,limit=if(image!=null) 1 else 4,modifier=Modifier.weight(1f))
-         image?.let {a -> NoteThumbnail(a,root=model.assetRoot) {model.openAttachment(a)}}
+        Spacer(Modifier.height(8.dp))
+        if (n.title.isNotBlank()) {
+         Text(n.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+          overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 6.dp))
         }
-        n.attachments.filter {!it.isImage}.take(2).forEach {a ->
-         Surface(onClick={model.openAttachment(a)},shape=RoundedCornerShape(5.dp),color=Quiet,border=BorderStroke(.5.dp,Edge),modifier=Modifier.padding(top=8.dp)) {
-          Row(Modifier.fillMaxWidth().padding(9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {LineIcon(if(a.isAudio) "play" else "file",modifier=Modifier.size(17.dp));Text(a.name,fontSize=12.sp,color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f));LineIcon("right",modifier=Modifier.size(13.dp),color=Muted)}
+        val parts = remember(n.source) { markdownParts(n.source) }
+        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+         verticalArrangement = Arrangement.spacedBy(8.dp)) {
+         for (part in parts) {
+          key(part) {
+           if (part.mediaId != null) attachment(n, part, !trash)
+           else MarkdownPreview(part, onTask = if (!model.busy && !trash) { index ->
+            val updated = runCatching {
+             val copy = RichDraft(n.source)
+             copy.parts[parts.indexOf(part)].apply("toggleTask", block = index)
+             copy.source
+            }
+            updated.onSuccess { model.save(n, n.title, it, n.group) {} }
+             .onFailure { model.error = it.message }
+           } else null)
+          }
          }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment=Alignment.CenterVertically) {LineIcon("folder",color=Color((category?.color ?: 0x245356) or 0xFF000000),modifier=Modifier.size(13.dp));Text("  "+(category?.name ?: "默认"),fontSize=11.sp,color=Muted);Text("    |    ",fontSize=10.sp,color=Edge);Text(SimpleDateFormat("MM/dd",Locale.CHINA).format(Date(n.created)),fontSize=11.sp,color=Muted)}
         if(n.conflict!=null) {
          Text("存在同步冲突",color=MaterialTheme.colorScheme.error,fontSize=12.sp)
          val cloud=model.notes.find {it.id==n.conflict}
@@ -352,31 +474,6 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
     }
    }
   }
- }
-
- revisions?.let { entries ->
-  if (selectedRevision == null) AlertDialog(onDismissRequest = { revisions = null }, title = { Text("历史版本") }, text = {
-   if (entries.isEmpty()) Text("这台设备暂无更早的版本")
-   else LazyColumn(Modifier.heightIn(max = 360.dp)) {
-    items(entries, key = { it.revision }) { entry ->
-     TextButton(onClick = { selectedRevision = entry }) {
-      Text(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(entry.updated)) + "  " + entry.title.ifBlank { "无标题便签" })
-     }
-    }
-   }
-  }, confirmButton = { TextButton(onClick = { revisions = null }) { Text("关闭") } })
- }
- selectedRevision?.let { entry ->
-  AlertDialog(onDismissRequest = { selectedRevision = null }, title = { Text(entry.title.ifBlank { "无标题便签" }) },
-   text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) { NoteExcerpt(entry.source, limit = Int.MAX_VALUE) } },
-   confirmButton = { TextButton(enabled = !editorBusy, onClick = {
-    model.notes.find { it.id == editId && it.revision == revision }?.let { note ->
-     model.restoreHistory(note, entry) {
-      model.lastSavedNote?.let { open(it) }
-      selectedRevision = null; revisions = null
-     }
-    } ?: run { model.error = "便签已更新，请重新打开历史版本" }
-   }) { Text("恢复此版本") } }, dismissButton = { TextButton(onClick = { selectedRevision = null }) { Text("返回") } })
  }
 
  if(showGroup) AlertDialog(onDismissRequest={showGroup=false},title={Text("新建分组")},text={Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
@@ -392,6 +489,21 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
   dismissButton={Row {TextButton(onClick={confirmLeave=false}) {Text("继续编辑")};TextButton(onClick={confirmLeave=false;editing=false}) {Text("放弃修改")}}})
  model.error?.let { e -> AlertDialog(onDismissRequest={model.error=null},title={Text("操作未完成")},text={Text(e)},confirmButton={TextButton(onClick={model.error=null}) {Text("知道了")}}) }
  model.message?.let { message -> AlertDialog(onDismissRequest={model.message=null},text={Text(message)},confirmButton={TextButton(onClick={model.message=null}) {Text("好")}}) }
+}
+
+@Composable
+private fun RowScope.EditorToolbarButton(
+ icon: String,
+ label: String,
+ enabled: Boolean,
+ onClick: () -> Unit,
+) {
+ Box(
+  Modifier.weight(1f).fillMaxHeight().clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+  contentAlignment = Alignment.Center,
+ ) {
+  LineIcon(icon, label, Modifier.size(18.dp), if (enabled) Ink else Muted.copy(alpha = .45f))
+ }
 }
 
 @Composable private fun AccountSettings(model: NotesModel) {

@@ -38,34 +38,47 @@ private const val SAMPLE_RATE = 16_000
 private const val WAV_HEADER = 44
 private const val MAX_PCM_BYTES = SAMPLE_RATE * 2 * 60 * 10
 
-internal class EditorAudioPlayer {
+internal class NoteAudioPlayer(private val onError: () -> Unit) {
     private var player: MediaPlayer? = null
-    var playing by mutableStateOf<String?>(null)
+    var active by mutableStateOf<File?>(null)
         private set
 
-    fun toggle(directory: File, asset: String) {
-        val same = playing == asset
+    fun toggle(file: File) {
+        val same = active == file
         stop()
         if (same) return
+
         val next = MediaPlayer()
+        player = next
+        active = file
         try {
-            directory.resolve(asset).inputStream().use { next.setDataSource(it.fd) }
-            next.setOnCompletionListener { if (player == next) stop() }
-            next.setOnErrorListener { _, _, _ -> if (player == next) stop(); true }
-            next.prepare()
-            next.start()
-            player = next
-            playing = asset
-        } catch (error: Exception) {
-            next.release()
-            throw error
+            next.setAudioAttributes(android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build())
+            file.inputStream().use { next.setDataSource(it.fd) }
+            next.setOnPreparedListener {
+                if (player === next) runCatching { next.start() }.onFailure { fail(next) }
+            }
+            next.setOnCompletionListener { if (player === next) stop() }
+            next.setOnErrorListener { _, _, _ -> fail(next); true }
+            next.prepareAsync()
+        } catch (_: Exception) {
+            fail(next)
         }
     }
 
+    private fun fail(expected: MediaPlayer) {
+        if (player !== expected) return
+        stop()
+        onError()
+    }
+
     fun stop() {
-        player?.release()
+        val previous = player
         player = null
-        playing = null
+        active = null
+        previous?.release()
     }
 }
 

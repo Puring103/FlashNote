@@ -123,10 +123,12 @@ fn e2ee_recovery_checks_existing_key_and_syncs_between_devices() {
             "login123",
             Default::default(),
         )?;
-        sync::connect_account(s, connection)
+        let needs_recovery_backup = connection.needs_recovery_backup;
+        sync::connect_account(s, connection)?;
+        Ok::<_, anyhow::Error>(needs_recovery_backup)
     };
     let mut a = test_store::open_store(temp.path().join("a")).unwrap();
-    login(&mut a, "").unwrap();
+    assert!(login(&mut a, "").unwrap());
     let words = sync::recovery_words(&a).unwrap();
     assert_eq!(words.split_whitespace().count(), 12);
     let nid = add(&mut a, "保密正文");
@@ -134,11 +136,11 @@ fn e2ee_recovery_checks_existing_key_and_syncs_between_devices() {
     let mut b = test_store::open_store(temp.path().join("b")).unwrap();
     assert!(login(&mut b, "").is_err());
     assert!(login(&mut b, "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about").is_err());
-    login(&mut b, &words).unwrap();
+    assert!(!login(&mut b, &words).unwrap());
     sync::once(&mut b).unwrap();
     assert_eq!(text(&b, &nid), "保密正文");
     sync::logout(&a).unwrap();
-    login(&mut a, "").unwrap();
+    assert!(!login(&mut a, "").unwrap());
     assert_eq!(sync::recovery_words(&a).unwrap().as_str(), words.as_str());
     assert!(!server.temp.path().join("sync-master.key").exists());
     assert_eq!(

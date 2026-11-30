@@ -1,4 +1,6 @@
 //! Small JSON boundary; no storage or sync algorithms are duplicated here.
+#[cfg(any(target_os = "android", test))]
+mod editor;
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -150,25 +152,35 @@ fn dispatch_request(s: &mut Store, request: &str) -> Result<Value> {
         "transcript" => {
             let nid = field(&v, "id")?;
             let bid = field(&v, "block")?;
-            let transcript = field(&v, "text")?.trim();
-            ensure!(!transcript.is_empty(), "未识别到文字");
-            let mut n = s
-                .notes
-                .iter()
-                .find(|n| n.id == nid && n.deleted_at.is_none())
-                .cloned()
-                .ok_or_else(|| anyhow::anyhow!("便签不存在"))?;
+            let edit = v["edit"].as_bool().unwrap_or(false);
+            let transcript = field(&v, "text")?;
+            let mut n = if edit {
+                note(s, &v)?
+            } else {
+                s.notes
+                    .iter()
+                    .find(|n| n.id == nid && n.deleted_at.is_none())
+                    .cloned()
+                    .ok_or_else(|| anyhow::anyhow!("便签不存在"))?
+            };
+            ensure!(n.deleted_at.is_none(), "便签已删除");
             let Some(Block::Audio { text, state, .. }) =
                 n.blocks.iter_mut().find(|b| b.id() == bid)
             else {
                 bail!("录音不存在")
             };
-            ensure!(
-                text.is_none() && matches!(state, AudioState::Recorded | AudioState::Failed(_)),
-                "录音已有转写结果或正在转写"
-            );
-            *text = Some(transcript.to_owned());
-            *state = AudioState::Ready;
+            if edit {
+                ensure!(text.is_some(), "录音没有转写结果");
+                *text = Some(transcript.to_owned());
+            } else {
+                ensure!(!transcript.trim().is_empty(), "未识别到文字");
+                ensure!(
+                    text.is_none() && matches!(state, AudioState::Recorded | AudioState::Failed(_)),
+                    "录音已有转写结果或正在转写"
+                );
+                *text = Some(transcript.trim().to_owned());
+                *state = AudioState::Ready;
+            }
             changed.push(n.id.clone());
             s.save_note(n)?;
         }
@@ -233,9 +245,9 @@ fn dispatch_request(s: &mut Store, request: &str) -> Result<Value> {
                 field(&v, "password")?,
                 Arc::new(AtomicBool::new(false)),
             )?;
-            let show_words = connection.config.e2ee;
+            let needs_recovery_backup = connection.needs_recovery_backup;
             suojian_core::profiles::connect(s, connection)?;
-            if show_words {
+            if needs_recovery_backup {
                 details = json!(sync::recovery_words(s)?.as_str());
             }
         }
@@ -318,6 +330,44 @@ mod android {
         }
         Ok(env.convert_byte_array(jni::objects::JByteArray::from(output?.l()?))?)
     }
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_noteharbor_flashnote_Native_waveform(
+        mut env: JNIEnv,
+        _class: JClass,
+        path: JString,
+    ) -> jni::sys::jfloatArray {
+        let peaks = (|| -> Result<Vec<f32>> {
+            let path: String = env.get_string(&path)?.into();
+            let input = std::io::BufReader::new(std::fs::File::open(path)?);
+            Ok(suojian_core::media::waveform(input))
+        })()
+        .unwrap_or_else(|_| vec![0.; 39]);
+        match env.new_float_array(peaks.len() as i32) {
+            Ok(array) if env.set_float_array_region(&array, 0, &peaks).is_ok() => array.into_raw(),
+            _ => std::ptr::null_mut(),
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_noteharbor_flashnote_Native_editor(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Value> {
+            let input: String = env.get_string(&request)?.into();
+            super::editor::request(&input)
+        }));
+        let output = match result {
+            Ok(Ok(value)) => value,
+            Ok(Err(error)) => json!({"error": error.to_string()}),
+            Err(_) => json!({"error": "无法处理编辑内容"}),
+        };
+        env.new_string(output.to_string())
+            .map(|value| value.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }
+
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_com_noteharbor_flashnote_Native_request(
         mut env: JNIEnv,

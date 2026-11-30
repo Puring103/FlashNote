@@ -238,3 +238,18 @@ mod tests {
         );
     }
 }
+
+pub fn waveform(input: impl std::io::Read) -> Vec<f32> {
+    let Ok(mut reader) = hound::WavReader::new(input) else {
+        return vec![0.; 39];
+    };
+    let bin = ((reader.len() as usize) / 39).max(1);
+    let mut peaks = vec![0f32; 39];
+    for (i, sample) in reader.samples::<i16>().enumerate() {
+        let index = (i / bin).min(38);
+        if let Ok(sample) = sample {
+            peaks[index] = peaks[index].max((sample as f32 / 32768.).abs());
+        }
+    }
+    peaks.into_iter().map(f32::sqrt).collect()
+}

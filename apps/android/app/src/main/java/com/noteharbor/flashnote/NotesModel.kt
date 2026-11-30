@@ -16,11 +16,14 @@ import kotlin.coroutines.cancellation.CancellationException
 import java.util.concurrent.Executors
 
 data class Attachment(val asset: String, val name: String, val audioBlock: String? = null,
- val transcript: String? = null, val durationMs: Long = 0) {
+ val transcript: String? = null, val durationMs: Long = 0,
+ val id: String = "", val audioState: String = "", val audioError: String? = null) {
  val isImage: Boolean get()=name.substringAfterLast('.').lowercase() in listOf("jpg","jpeg","png","webp","gif")
- val isAudio: Boolean get()=name.substringAfterLast('.').lowercase() in listOf("wav","mp3","m4a","ogg","aac")
+ val isAudio: Boolean get()=audioBlock != null || name.substringAfterLast('.', "").lowercase().let { ext ->
+  ext in setOf("wav", "mp3", "m4a", "ogg", "opus", "aac", "flac", "amr", "aiff", "wma", "mid", "midi", "m4b", "oga") ||
+   android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)?.startsWith("audio/") == true
+ }
 }
-data class NoteRevision(val revision: String, val title: String, val source: String, val updated: Long)
 data class Group(val id: String, val name: String, val color: Long = 0x245356)
 data class Note(val id: String, val revision: String, val title: String, val group: String,
  val source: String, val deleted: Boolean, val created: Long, val conflict: String?,
@@ -112,7 +115,8 @@ class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(ap
         val audio = it.optString("kind") == "audio"
         Attachment(it.getString("asset"), it.optString("name", if (audio) "录音.wav" else "附件"),
          if (audio) it.getString("id") else null, if (it.isNull("text")) null else it.getString("text"),
-         it.optLong("duration_ms"))
+         it.optLong("duration_ms"), it.getString("id"), it.optString("state"),
+         it.optJSONObject("state")?.optString("Failed"))
        },
       blocks.filter { it.optString("kind") == "remote_image" }.map { it.getString("id") })
     }
@@ -141,7 +145,7 @@ class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(ap
       }
      }
      "login", "logout" -> { synced = false; syncFailed = false; lastSyncAttempt = null }
-     "save", "attach", "download_image", "group", "delete", "restore", "resolve", "recording", "transcript", "restore_history", "import_zip" -> {
+     "save", "attach", "download_image", "group", "delete", "restore", "resolve", "recording", "transcript", "import_zip" -> {
       synced = false
       syncPending = true
      }
@@ -162,20 +166,6 @@ class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(ap
   check(response.getBoolean("ok")) { response.optString("error", "操作失败") }
   return response.getJSONObject("data")
  }
-
- fun history(noteId: String, done: (List<NoteRevision>) -> Unit) {
-  send(JSONObject().put("op", "history").put("id", noteId), details = { value ->
-   val rows = value as org.json.JSONArray
-   done(List(rows.length()) { index ->
-    val row = rows.getJSONObject(index)
-    NoteRevision(row.getString("revision"), row.getString("title"), row.getString("source"), row.getLong("updated"))
-   })
-  })
- }
-
- fun restoreHistory(note: Note, revision: NoteRevision, done: () -> Unit) = send(JSONObject()
-  .put("op", "restore_history").put("id", note.id).put("revision", note.revision)
-  .put("restore_revision", revision.revision), done = done)
 
  fun transferZip(uri: Uri, export: Boolean) {
   val token = UUID.randomUUID().toString()
@@ -243,8 +233,9 @@ class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(ap
   }
  }
 
- fun saveTranscript(note: Note, item: Attachment, text: String, done: (Note) -> Unit) {
-  send(JSONObject().put("op", "transcript").put("id", note.id).put("block", item.audioBlock).put("text", text)) {
+ fun saveTranscript(note: Note, item: Attachment, text: String, edit: Boolean = false, done: (Note) -> Unit) {
+  send(JSONObject().put("op", "transcript").put("id", note.id).put("block", item.audioBlock)
+   .put("text", text).put("edit", edit).put("revision", note.revision)) {
    notes.find { it.id == note.id }?.let(done)
   }
  }
@@ -271,6 +262,7 @@ class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(ap
   })
  }
  fun openAttachment(item: Attachment) {
+  if (item.isAudio) return
   if(busy) return
   busy=true
   val app = getApplication<Application>()

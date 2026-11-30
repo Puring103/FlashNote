@@ -7,11 +7,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
-import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 
 // Match apps/desktop/src/ui.rs exactly. No dynamic/system color substitution.
@@ -42,7 +44,6 @@ internal val Quiet=Color(0xFFF0ECE3)
   "down" -> R.drawable.ic_down
   "file" -> R.drawable.ic_file
   "grid" -> R.drawable.ic_grid
-  "history" -> R.drawable.ic_history
   "image" -> R.drawable.ic_image
   "italic" -> R.drawable.ic_italic
   "link" -> R.drawable.ic_link
@@ -93,10 +94,12 @@ internal val Quiet=Color(0xFFF0ECE3)
  IconButton(onClick=onClick,enabled=enabled,modifier=Modifier.size(44.dp)) {LineIcon(icon,label,color=if(enabled) Ink else Muted.copy(alpha=.45f))}
 }
 @Composable internal fun PaperSearch(value: String,onChange: (String)->Unit) {
+ val focus = remember { FocusRequester() }
+ val keyboard = LocalSoftwareKeyboardController.current
  Surface(shape=RoundedCornerShape(13.dp),color=Quiet.copy(alpha=.45f),border=BorderStroke(1.dp,Edge),modifier=Modifier.fillMaxWidth().padding(horizontal=20.dp)) {
   Row(Modifier.heightIn(min=40.dp).padding(horizontal=14.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-   LineIcon("search",modifier=Modifier.size(18.dp),color=Muted)
-   BasicTextField(value,onChange,singleLine=true,textStyle=TextStyle(fontSize=14.sp,color=TextInk),cursorBrush=SolidColor(Ink),modifier=Modifier.weight(1f),decorationBox={inner -> if(value.isEmpty()) Text("搜索便签",fontSize=14.sp,color=Muted);inner()})
+   LineIcon("search", "搜索便签", Modifier.size(18.dp).clickable { focus.requestFocus(); keyboard?.show() }, Muted)
+   BasicTextField(value,onChange,singleLine=true,textStyle=TextStyle(fontSize=14.sp,color=TextInk),cursorBrush=SolidColor(Ink),modifier=Modifier.weight(1f).focusRequester(focus),decorationBox={inner -> if(value.isEmpty()) Text("搜索便签",fontSize=14.sp,color=Muted);inner()})
   }
  }
 }
@@ -113,24 +116,6 @@ internal val Quiet=Color(0xFFF0ECE3)
   Canvas(Modifier.offset(y=(-4).dp).size(43.dp,9.dp)) {
    val p=Path().apply {moveTo(0f,size.height);quadraticTo(0f,0f,size.height,0f);lineTo(size.width,0f);quadraticTo(size.width-3.dp.toPx(),size.height-1.dp.toPx(),size.width-9.dp.toPx(),size.height-1.dp.toPx());lineTo(7.dp.toPx(),size.height-1.dp.toPx());close()}
    drawPath(p,color)
-  }
- }
-}
-
-// Compact, styled previews use the actual note content; no emoji controls or raw Markdown tokens.
-@Composable internal fun NoteExcerpt(source: String,limit: Int=4,modifier: Modifier=Modifier) {
- val rows=source.replace(Regex("\\[素材\\]\\(attachment:[^)]*\\)"),"").lines().filter {it.isNotBlank()}.take(limit)
- Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
-  rows.forEach {line ->
-   val task=Regex("^\\s*[-*] \\[([ xX])\\] (.*)$").find(line)
-   if(task!=null) Row(verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-    val checked=task.groupValues[1]!=" "
-    Box(Modifier.padding(top=3.dp).size(14.dp).background(if(checked) Ink else Color.Transparent,RoundedCornerShape(2.dp)).border(1.dp,if(checked) Ink else Muted,RoundedCornerShape(2.dp)),contentAlignment=Alignment.Center) {if(checked) LineIcon("tick",modifier=Modifier.size(12.dp),color=CardPaper)}
-    Text(task.groupValues[2].replace("**",""),fontSize=14.sp,lineHeight=21.sp,color=if(checked) Muted else TextInk,textDecoration=if(checked) TextDecoration.LineThrough else null,maxLines=2,overflow=TextOverflow.Ellipsis)
-   } else {
-    val heading=line.startsWith("#")
-    Text(line.replace(Regex("^#{1,6}\\s+"),"").replace("**","").replace(Regex("^[-*] "),"• "),fontSize=14.sp,lineHeight=21.sp,fontWeight=if(heading) FontWeight.SemiBold else FontWeight.Normal,color=TextInk,maxLines=3,overflow=TextOverflow.Ellipsis)
-   }
   }
  }
 }

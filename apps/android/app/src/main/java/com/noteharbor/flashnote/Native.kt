@@ -10,6 +10,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 object Native {
  init { System.loadLibrary("suojian_android") }
+ @JvmStatic external fun waveform(path: String): FloatArray
+ @JvmStatic external fun editor(request: String): String
  @JvmStatic external fun request(root: String, request: String): String
  @JvmStatic fun protect(input: ByteArray, decrypt: Boolean): ByteArray {
   val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

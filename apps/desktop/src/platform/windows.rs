@@ -694,7 +694,7 @@ fn animate_entrance(window: &gpui::Window, width: f32, cx: &mut gpui::App) -> Re
         }
     };
     let handle = window.window_handle();
-    let duration = if width > 600. { 0.20 } else { 0.18 };
+    let duration = if width > 600. { 0.20 } else { 0.12 };
     cx.spawn(async move |cx| {
         let start = Instant::now();
         loop {

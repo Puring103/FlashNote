@@ -85,6 +85,7 @@ fn deployed_login_and_two_device_encrypted_sync() {
             ..current.clone()
         },
         key: suojian::crypto::VaultKey(zeroize::Zeroizing::new(*a.key.0)),
+        needs_recovery_backup: false,
     };
     sync::connect_account(&mut a, renewed).unwrap();
     let test_notes: Vec<_> = a

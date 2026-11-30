@@ -146,16 +146,15 @@ impl Runtime {
                         result
                     };
                     match result.map_err(anyhow::Error::msg).and_then(|connection| {
-                        suojian::profiles::connect(&mut self.store, connection)
+                        let needs_recovery_backup = connection.needs_recovery_backup;
+                        suojian::profiles::connect(&mut self.store, connection)?;
+                        Ok(needs_recovery_backup)
                     }) {
-                        Ok(()) => {
+                        Ok(needs_recovery_backup) => {
                             self.account_error = None;
                             self.prompt_import =
                                 suojian::profiles::has_local(&self.store).unwrap_or(false);
-                            self.prompt_recovery = sync::config(&self.store)
-                                .ok()
-                                .flatten()
-                                .is_some_and(|c| c.e2ee);
+                            self.prompt_recovery = needs_recovery_backup;
                             self.sync_enabled = true;
                             self.sync_more = false;
                             self.sync_status = "等待同步".into();
