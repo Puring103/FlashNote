@@ -924,9 +924,9 @@ impl Element for EditorElement {
                         color: rgb(if is_code {
                             *syntax.get(g.display.start - start).unwrap_or(&0x303a40)
                         } else if g.mark.link {
-                            0x245356
+                            0x514940
                         } else {
-                            0x262723
+                            0x302d29
                         })
                         .into(),
                         background_color: if g.mark.code && !is_code {
@@ -961,7 +961,7 @@ impl Element for EditorElement {
                         } else {
                             base.font()
                         },
-                        color: rgb(if empty { 0x8b877f } else { 0x262723 }).into(),
+                        color: rgb(if empty { 0x8b877f } else { 0x302d29 }).into(),
                         background_color: None,
                         underline: None,
                         strikethrough: None,
@@ -1084,9 +1084,9 @@ impl Element for EditorElement {
                 if let BlockKind::Task { checked, .. } = &blocks[row.block_index].kind {
                     let marker_bounds = Bounds::new(marker_origin, size(px(15.), px(15.)));
                     let mut quad = if *checked {
-                        fill(marker_bounds, rgb(0x245356))
+                        fill(marker_bounds, rgb(0x514940))
                     } else {
-                        outline(marker_bounds, rgb(0x68645e), BorderStyle::Solid)
+                        outline(marker_bounds, rgb(0x655f57), BorderStyle::Solid)
                     };
                     quad.corner_radii = px(3.).into();
                     w.paint_quad(quad);
@@ -1096,7 +1096,7 @@ impl Element for EditorElement {
                         path.line_to(marker_origin + point(px(6.), px(10.5)));
                         path.line_to(marker_origin + point(px(12.), px(4.5)));
                         if let Ok(path) = path.build() {
-                            w.paint_path(path, rgb(0xf7f3ea));
+                            w.paint_path(path, rgb(0xfffcf5));
                         }
                     }
                 }
@@ -1110,7 +1110,7 @@ impl Element for EditorElement {
                     let run = TextRun {
                         len: label.len(),
                         font: w.text_style().font(),
-                        color: rgb(0x245356).into(),
+                        color: rgb(0x514940).into(),
                         background_color: None,
                         underline: None,
                         strikethrough: None,
@@ -1156,7 +1156,7 @@ impl Element for EditorElement {
                         };
                         w.paint_quad(fill(
                             Bounds::new(origin + p, size(width, row.height)),
-                            rgba(0x24535630),
+                            rgba(0x51494030),
                         ));
                     }
                 }
@@ -1177,11 +1177,11 @@ impl Element for EditorElement {
                     bounds.origin + point(slot.x, slot.y),
                     size((bounds.size.width - slot.x).max(px(0.)), slot.height),
                 );
-                w.paint_quad(fill(rect, rgba(0x24535628)));
+                w.paint_quad(fill(rect, rgba(0x51494028)));
             }
         }
         if focus.is_focused(w) && selected.is_empty() {
-            w.paint_quad(fill(Bounds::new(caret, size(px(1.5), h)), rgb(0x245356)));
+            w.paint_quad(fill(Bounds::new(caret, size(px(1.5), h)), rgb(0x514940)));
         }
         self.editor.update(cx, |s, _| {
             s.media_bounds = state

@@ -683,8 +683,8 @@ impl View {
                     )
                     .child(
                         label_button(SharedString::from(format!("restore-{}", note.id)), "恢复")
-                            .text_color(rgb(TEAL))
-                            .bg(rgb(0xe8eee8))
+                            .text_color(rgb(ACCENT))
+                            .bg(rgb(0xeee9e1))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 v.apply_batch(vec![nid.clone()], None, Some(false), cx);
                             })),
@@ -900,8 +900,8 @@ impl View {
                             )
                             .child(
                                 label_button("cleanup-storage", "清理到期历史与无引用附件")
-                                    .text_color(rgb(TEAL))
-                                    .bg(rgb(0xe8eee8))
+                                    .text_color(rgb(ACCENT))
+                                    .bg(rgb(0xeee9e1))
                                     .on_click(cx.listener(|v, _, _, cx| {
                                         if v.shared.borrow().sync_busy
                                             || v.archive_busy
@@ -996,8 +996,8 @@ impl View {
                     .px(px(16.))
                     .py(px(12.))
                     .when(index > 0, |d| d.border_t_1().border_color(rgb(LINE)))
-                    .child(icon(group_icon(&group.icon)).text_color(rgb(group.color)))
-                    .child(div().flex_1().child(group.name))
+                    .child(group_tab(&group.name, &group.icon, group.color))
+                    .child(div().flex_1())
                     .child(
                         label_button(
                             SharedString::from(format!("edit-group-{}", group.id)),

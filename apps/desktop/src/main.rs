@@ -78,13 +78,22 @@ fn main() -> anyhow::Result<()> {
             {
                 let theme = gpui_component::Theme::global_mut(cx);
                 theme.font_family = platform::UI_FONT.into();
-                theme.colors.primary = rgb(0x234c50).into();
-                theme.colors.foreground = rgb(0x262d2b).into();
-                theme.colors.background = rgb(0xf6f3eb).into();
-                theme.colors.popover = rgb(0xfbf8f1).into();
-                theme.colors.popover_foreground = rgb(0x262d2b).into();
-                theme.colors.border = rgb(0xcac7bd).into();
-                theme.colors.caret = rgb(0x234c50).into();
+                theme.colors.primary = rgb(0x514940).into();
+                theme.colors.foreground = rgb(0x302d29).into();
+                theme.colors.background = rgb(0xebe7df).into();
+                theme.colors.popover = rgb(0xfffcf5).into();
+                theme.colors.popover_foreground = rgb(0x302d29).into();
+                theme.colors.border = rgb(0xd8d2c8).into();
+                theme.colors.primary_hover = rgb(0x655b50).into();
+                theme.colors.primary_active = rgb(0x403a34).into();
+                theme.colors.accent = rgb(0xe4dfd6).into();
+                theme.colors.accent_foreground = theme.colors.foreground;
+                theme.colors.list_hover = theme.colors.accent;
+                theme.colors.list_active = rgb(0xe2dacf).into();
+                theme.colors.list_active_border = theme.colors.primary;
+                theme.colors.ring = theme.colors.primary;
+                theme.colors.selection = rgba(0x51494030).into();
+                theme.colors.caret = rgb(0x514940).into();
             }
             #[cfg(windows)]
             let desktop = desktop_windows::Desktop::start(instance, &shared, cx);

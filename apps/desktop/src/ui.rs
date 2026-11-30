@@ -25,12 +25,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PAPER: u32 = 0xf7f3ea;
-const INK: u32 = 0x262723;
-const TEAL: u32 = 0x245356;
-const LINE: u32 = 0xd9d5cb;
-const CARD: u32 = 0xfbf8f1;
-const MUTED: u32 = 0x68645e;
+const PAPER: u32 = 0xebe7df;
+const INK: u32 = 0x302d29;
+const ACCENT: u32 = 0x514940;
+const LINE: u32 = 0xd8d2c8;
+const CARD: u32 = 0xfffcf5;
+const MUTED: u32 = 0x655f57;
 const SYNC_DEPLOYMENT_GUIDE: &str = "https://github.com/Puring103/FlashNote#%E8%87%AA%E5%BB%BA%E5%90%8C%E6%AD%A5%E6%9C%8D%E5%8A%A1%E5%99%A8";
 pub type Shared = Rc<RefCell<Runtime>>;
 pub struct Runtime {
@@ -470,6 +470,45 @@ fn fitting_groups(widths: &[f32], available: f32) -> usize {
         .count()
 }
 
+/// The sloped paper edge is decorative; the enclosing control owns its hit area.
+fn group_tab(name: &str, symbol: &str, color: u32) -> Div {
+    let paper = rgb(CARD).blend(rgba((color << 8) | 0x65));
+    div()
+        .relative()
+        .min_w_0()
+        .max_w_full()
+        .h(px(24.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(4.))
+        .px(px(10.))
+        .text_size(px(13.))
+        .text_color(rgb(INK))
+        .child(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    let mut path = PathBuilder::fill();
+                    let shoulder = px(5.).min(bounds.size.width / 2.);
+                    path.move_to(bounds.origin + point(shoulder, px(0.)));
+                    path.line_to(bounds.top_right() - point(shoulder, px(0.)));
+                    path.line_to(bounds.bottom_right());
+                    path.line_to(bounds.bottom_left());
+                    path.close();
+                    if let Ok(path) = path.build() {
+                        window.paint_path(path, paper);
+                    }
+                },
+            )
+            .absolute()
+            .inset_0()
+            .size_full(),
+        )
+        .child(icon(group_icon(symbol)).size(px(14.)).flex_shrink_0())
+        .child(div().truncate().child(name.to_owned()))
+}
+
 fn settings_heading(title: &'static str) -> Div {
     div()
         .pt(px(14.))
@@ -489,7 +528,7 @@ fn button(id: impl Into<ElementId>, name: &'static str) -> Stateful<Div> {
         .rounded(px(4.))
         .cursor_pointer()
         .text_color(rgb(INK))
-        .hover(move |s| s.bg(rgb(if name == "close" { 0xf0ddd5 } else { 0xe5e8df })))
+        .hover(move |s| s.bg(rgb(if name == "close" { 0xf0ddd5 } else { 0xe4dfd6 })))
         .child(
             icon(name)
                 .size(px(if matches!(name, "minus" | "maximize" | "close") {
@@ -511,7 +550,7 @@ fn label_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Sta
         .rounded(px(4.))
         .cursor_pointer()
         .text_sm()
-        .hover(|s| s.bg(rgb(0xe5e8df)))
+        .hover(|s| s.bg(rgb(0xe4dfd6)))
         .child(label.into())
 }
 fn toggle_row(id: &'static str, label: &'static str, checked: bool) -> Stateful<Div> {
@@ -549,7 +588,7 @@ fn toggle_row(id: &'static str, label: &'static str, checked: bool) -> Stateful<
                 .flex()
                 .items_center()
                 .when(checked, |d| d.justify_end())
-                .bg(rgb(if checked { TEAL } else { 0xcacbc4 }))
+                .bg(rgb(if checked { ACCENT } else { 0xcacbc4 }))
                 .child(div().size(px(14.)).rounded_full().bg(rgb(0xffffff))),
         )
 }
@@ -1426,7 +1465,7 @@ impl View {
                     .h(px(3. + amplitude * 23.))
                     .flex_shrink_0()
                     .rounded(px(1.))
-                    .bg(rgb(TEAL)),
+                    .bg(rgb(ACCENT)),
             );
         }
         let playing = self.shared.borrow().playing_asset.as_ref() == Some(&asset);
@@ -1434,7 +1473,7 @@ impl View {
             SharedString::from(format!("play-{bid}")),
             if playing { "stop" } else { "play" },
         )
-        .bg(rgb(TEAL))
+        .bg(rgb(ACCENT))
         .text_color(rgb(PAPER))
         .rounded_full()
         .on_click(cx.listener(move |v, _, _, cx| {
@@ -1506,7 +1545,7 @@ impl View {
         if expanded && needs_retry {
             card = card.child(
                 label_button(SharedString::from(format!("retry-{bid}")), "转写")
-                    .text_color(rgb(TEAL))
+                    .text_color(rgb(ACCENT))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         cx.stop_propagation();
                         v.retry_transcription(&retry, cx);
@@ -1588,13 +1627,13 @@ impl View {
                                 let mark = div()
                                     .size(px(15.))
                                     .border_1()
-                                    .border_color(rgb(TEAL))
+                                    .border_color(rgb(ACCENT))
                                     .rounded(px(2.))
                                     .flex()
                                     .items_center()
                                     .justify_center()
                                     .when(checked, |d| {
-                                        d.bg(rgb(TEAL)).child(
+                                        d.bg(rgb(ACCENT)).child(
                                             icon("tick").size(px(11.)).text_color(rgb(PAPER)),
                                         )
                                     });
@@ -1955,7 +1994,7 @@ impl View {
                     .flex()
                     .items_center()
                     .window_control_area(WindowControlArea::Drag)
-                    .child(icon("brand").size(px(24.)).text_color(rgb(TEAL))),
+                    .child(icon("brand").size(px(24.)).text_color(rgb(ACCENT))),
             )
             .child(
                 div()
@@ -1980,7 +2019,7 @@ impl View {
             label_button("all", "全部")
                 .flex_shrink_0()
                 .when(self.group.is_none() && !self.trash, |d| {
-                    d.border_b_2().border_color(rgb(TEAL))
+                    d.border_b_2().border_color(rgb(ACCENT))
                 })
                 .on_click(cx.listener(|v, _, _, cx| {
                     v.group = None;
@@ -2018,22 +2057,13 @@ impl View {
                     .id(SharedString::from(gid.clone()))
                     .w(px(*tab_width))
                     .h(px(36.))
-                    .px(px(10.))
                     .cursor_pointer()
-                    .rounded(px(5.))
-                    .text_size(px(14.))
-                    .hover(|d| d.bg(rgb(0xeceee6)))
-                    .text_color(rgb(g.color))
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .justify_center()
+                    .hover(|d| d.bg(rgb(0xeee9e1)))
                     .flex_shrink_0()
-                    .child(
-                        icon(group_icon(&g.icon))
-                            .size(px(16.))
-                            .text_color(rgb(g.color)),
-                    )
-                    .child(g.name.clone())
+                    .child(group_tab(&g.name, &g.icon, g.color))
                     .when(!self.trash && self.group.as_ref() == Some(&gid), |d| {
                         d.border_b_2().border_color(rgb(g.color))
                     })
@@ -2074,20 +2104,7 @@ impl View {
                             let gid = group.id.clone();
                             menu = menu.item(
                                 PopupMenuItem::element(move |_, _| {
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(
-                                            icon(group_icon(&group.icon))
-                                                .size(px(18.))
-                                                .text_color(rgb(group.color)),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_color(rgb(group.color))
-                                                .child(group.name.clone()),
-                                        )
+                                    group_tab(&group.name, &group.icon, group.color)
                                 })
                                 .checked(!in_trash && selected.as_ref() == Some(&gid))
                                 .on_click(move |_, _, cx| {
@@ -2110,7 +2127,7 @@ impl View {
             )
             .child(
                 button("trash-tab", "trash")
-                    .when(self.trash, |d| d.bg(rgb(0xe5e8df)))
+                    .when(self.trash, |d| d.bg(rgb(0xe4dfd6)))
                     .on_click(cx.listener(|v, _, _, cx| {
                         v.group = None;
                         v.trash = true;
@@ -2147,7 +2164,7 @@ impl View {
             )
             .child(
                 button("new", "plus")
-                    .bg(rgb(0xdde7df))
+                    .bg(rgb(0xe2dacf))
                     .on_click(cx.listener(|v, _, _, cx| v.new_note(cx))),
             );
         nav = nav.child(button("settings-center", "settings").on_click(cx.listener(
@@ -2302,8 +2319,9 @@ impl View {
                     }
                 }))
                 .border_1()
-                .border_color(rgb(if selected { TEAL } else { LINE }))
+                .border_color(rgb(if selected { ACCENT } else { LINE }))
                 .rounded(px(8.))
+                .shadow_sm()
                 .bg(rgb(CARD))
                 .p(px(20.))
                 .pb(px(8.))
@@ -2373,10 +2391,10 @@ impl View {
                                 div()
                                     .size(px(18.))
                                     .border_1()
-                                    .border_color(rgb(TEAL))
+                                    .border_color(rgb(ACCENT))
                                     .rounded(px(3.))
                                     .when(selected, |d| {
-                                        d.bg(rgb(TEAL)).child(
+                                        d.bg(rgb(ACCENT)).child(
                                             icon("tick").size(px(16.)).text_color(rgb(PAPER)),
                                         )
                                     }),
@@ -2539,7 +2557,7 @@ impl View {
                 .when(query.is_empty(), |d| {
                     d.child(
                         label_button("empty-new", "＋ 新建便签")
-                            .bg(rgb(TEAL))
+                            .bg(rgb(ACCENT))
                             .text_color(rgb(PAPER))
                             .on_click(cx.listener(|v, _, _, cx| v.new_note(cx))),
                     )
@@ -2729,7 +2747,12 @@ impl View {
         let input = self.group_name.clone();
         let target = cx.entity().downgrade();
         let error = cx.new(|_| String::new());
-        let color = cx.new(|_| existing.as_ref().map(|g| g.color).unwrap_or(TEAL));
+        let color = cx.new(|_| {
+            existing
+                .as_ref()
+                .map(|g| g.color)
+                .unwrap_or(GROUP_COLORS[0])
+        });
         let chosen_icon = cx.new(|_| {
             existing
                 .as_ref()
@@ -2797,7 +2820,7 @@ impl View {
                             LINE
                         }))
                         .bg(rgb(if chosen_icon.read(cx) == key {
-                            0xe5ece5
+                            0xe2dacf
                         } else {
                             CARD
                         }))
@@ -2813,20 +2836,16 @@ impl View {
                         }),
                 );
             }
-            let preview = div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(icon(group_icon(chosen_icon.read(cx))).text_color(rgb(*color.read(cx))))
-                .px_3()
-                .py_2()
-                .rounded(px(6.))
-                .bg(rgba((*color.read(cx) << 8) | 0x12))
-                .child(if input.read(cx).value().trim().is_empty() {
-                    "分类预览".to_string()
+            let name = input.read(cx).value();
+            let preview = group_tab(
+                if name.trim().is_empty() {
+                    "分类预览"
                 } else {
-                    input.read(cx).value().to_string()
-                });
+                    name.as_ref()
+                },
+                chosen_icon.read(cx),
+                *color.read(cx),
+            );
             dialog
                 .title(if existing.is_some() {
                     "编辑分类"
@@ -2943,16 +2962,9 @@ impl View {
         let group_view = cx.entity().downgrade();
         Button::new(SharedString::from(format!("group-dropdown-{}", n.id)))
             .ghost()
-            .px(px(8.))
-            .rounded(px(5.))
-            .bg(rgba((g.color << 8) | 0x12))
-            .child(
-                icon(group_icon(&g.icon))
-                    .size(px(18.))
-                    .text_color(rgb(g.color)),
-            )
-            .child(div().text_color(rgb(g.color)).child(g.name.clone()))
-            .child(icon("down").size(px(12.)).text_color(rgb(g.color)))
+            .px(px(2.))
+            .child(group_tab(&g.name, &g.icon, g.color))
+            .child(icon("down").size(px(12.)).text_color(rgb(MUTED)))
             .h(px(32.))
             .text_size(px(15.))
             .dropdown_menu(move |mut menu, _, cx| {
@@ -2975,16 +2987,7 @@ impl View {
                     let nid = note_id.clone();
                     menu = menu.item(
                         PopupMenuItem::element(move |_, _| {
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    icon(group_icon(&group.icon))
-                                        .size(px(18.))
-                                        .text_color(rgb(group.color)),
-                                )
-                                .child(group.name.clone())
+                            group_tab(&group.name, &group.icon, group.color)
                         })
                         .checked(selected.as_ref() == Some(&gid))
                         .on_click(move |_, _, cx| {
@@ -3036,7 +3039,7 @@ impl View {
             .unwrap_or(&groups[0]);
         let group_control = self.group_selector(&n, g, cx);
         let pin_button = button("pin-window", if self.pinned { "pin-filled" } else { "pin" })
-            .when(self.pinned, |d| d.bg(rgb(0xd9e3d9)))
+            .when(self.pinned, |d| d.bg(rgb(0xe2dacf)))
             .on_click(cx.listener(|v, _, w, cx| {
                 let result = crate::platform::set_pinned(w, !v.pinned);
                 if result.is_ok() {
@@ -3054,7 +3057,6 @@ impl View {
             .px(px(16.))
             .border_b_1()
             .border_color(rgb(LINE))
-            .child(div().w(px(3.)).h(px(18.)).rounded(px(1.)).bg(rgb(g.color)))
             .child(group_control)
             .child(
                 div()
@@ -3140,7 +3142,7 @@ impl View {
                         SharedString::from(format!("related-{nid}")),
                         format!("↗ {}", other.title),
                     )
-                    .text_color(rgb(TEAL))
+                    .text_color(rgb(ACCENT))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         open(v.shared.clone(), Screen::Note(nid.clone()), cx)
                     })),
@@ -3151,7 +3153,7 @@ impl View {
         if n.deleted_at.is_some() {
             content = content.child(
                 label_button("restore-note", "恢复便签")
-                    .bg(rgb(TEAL))
+                    .bg(rgb(ACCENT))
                     .text_color(rgb(PAPER))
                     .on_click(cx.listener(|v, _, _, cx| {
                         if let Some(mut note) = v.current_note() {
@@ -3281,6 +3283,7 @@ impl View {
             .child(
                 div()
                     .id("note-content")
+                    .bg(rgb(CARD))
                     .track_scroll(&self.editor.read(cx).scroll_handle())
                     .flex_1()
                     .min_h_0()
@@ -3589,9 +3592,9 @@ impl View {
                         .child(
                             label_button("account-manage", "账号管理 / 修改密码")
                                 .border_1()
-                                .border_color(rgb(0xb8c9c2))
-                                .bg(rgb(0xe8eee8))
-                                .text_color(rgb(TEAL))
+                                .border_color(rgb(0xc9bfb2))
+                                .bg(rgb(0xeee9e1))
+                                .text_color(rgb(ACCENT))
                                 .on_click({
                                     let issuer = config.issuer.clone();
                                     cx.listener(move |v, _, _, cx| {
@@ -3667,7 +3670,7 @@ impl View {
                     d.child(
                         div().flex().child(
                             label_button("account-login", "登录账号")
-                                .bg(rgb(TEAL))
+                                .bg(rgb(ACCENT))
                                 .text_color(rgb(PAPER))
                                 .on_click(cx.listener(|v, _, w, cx| v.account_dialog(w, cx))),
                         ),
@@ -3754,7 +3757,7 @@ impl View {
                         if selected { "已选中" } else { "选择" },
                     )
                     .when(selected, |d| {
-                        d.text_color(rgb(TEAL)).font_weight(FontWeight::SEMIBOLD)
+                        d.text_color(rgb(ACCENT)).font_weight(FontWeight::SEMIBOLD)
                     })
                     .on_click(cx.listener(move |v, _, _, cx| {
                         v.settings = v.shared.borrow().store.settings.clone();
@@ -3872,7 +3875,7 @@ impl View {
                                                 {
                                                     0xb9644b
                                                 } else {
-                                                    TEAL
+                                                    ACCENT
                                                 },
                                             )),
                                     )
@@ -3996,14 +3999,14 @@ impl View {
                     .rounded(px(5.))
                     .cursor_pointer()
                     .text_size(px(14.))
-                    .hover(|d| d.bg(rgb(0xe9e9df)))
+                    .hover(|d| d.bg(rgb(0xe4dfd6)))
                     .text_color(rgb(if self.settings_tab == index {
-                        TEAL
+                        ACCENT
                     } else {
                         MUTED
                     }))
                     .when(self.settings_tab == index, |d| {
-                        d.bg(rgb(0xdde7df)).font_weight(FontWeight::SEMIBOLD)
+                        d.bg(rgb(0xe2dacf)).font_weight(FontWeight::SEMIBOLD)
                     })
                     .child(icon(glyph).size(px(17.)))
                     .child(title)
@@ -4167,7 +4170,7 @@ impl Render for View {
                     div()
                         .px_3()
                         .py_1()
-                        .bg(rgb(0xe5e8df))
+                        .bg(rgb(0xe4dfd6))
                         .text_xs()
                         .flex()
                         .items_center()
