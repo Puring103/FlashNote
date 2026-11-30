@@ -1,14 +1,9 @@
 pub fn icon_rgba() -> Vec<u8> {
-    let mut rgba = vec![0u8; 32 * 32 * 4];
-    for y in 3..29 {
-        for x in 3..29 {
-            if !(15..=17).contains(&x) && !(15..=17).contains(&y) {
-                let offset = (y * 32 + x) * 4;
-                rgba[offset..offset + 4].copy_from_slice(&[35, 76, 80, 255]);
-            }
-        }
-    }
-    rgba
+    image::load_from_memory(include_bytes!("../../../assets/brand/flashnote.png"))
+        .expect("embedded FlashNote logo")
+        .resize_exact(32, 32, image::imageops::FilterType::Lanczos3)
+        .into_rgba8()
+        .into_raw()
 }
 
 #[cfg(windows)]

@@ -24,7 +24,7 @@ data class Attachment(val asset: String, val name: String, val audioBlock: Strin
    android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)?.startsWith("audio/") == true
  }
 }
-data class Group(val id: String, val name: String, val color: Long = 0x245356)
+data class Group(val id: String, val name: String, val color: Long = 0x245356, val icon: String = "dot")
 data class Note(val id: String, val revision: String, val title: String, val group: String,
  val source: String, val deleted: Boolean, val created: Long, val conflict: String?,
  val attachments: List<Attachment> = emptyList(), val pendingImages: List<String> = emptyList())
@@ -130,7 +130,7 @@ class NotesModel(app: Application, preview: Boolean=false) : AndroidViewModel(ap
     }
     if (!data.isNull("saved_id")) lastSavedNote = changed.find { it.id == data.getString("saved_id") }
     val gs=data.getJSONArray("groups")
-    groups=(0 until gs.length()).map { gs.getJSONObject(it) }.filter { !it.optBoolean("deleted") }.map { Group(it.getString("id"),it.getString("name"),it.optLong("color",0x245356)) }
+    groups=(0 until gs.length()).map { gs.getJSONObject(it) }.filter { !it.optBoolean("deleted") }.map { Group(it.getString("id"),it.getString("name"),it.optLong("color",0x245356),it.optString("icon","dot")) }
     e2ee=data.optBoolean("e2ee")
     account=if(data.isNull("account")) null else data.getString("account")
     when(operation) {

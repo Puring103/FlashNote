@@ -1,4 +1,4 @@
-# 闪记 FlashNote
+# <img src="assets/brand/flashnote.svg" width="36" height="36" alt=""> 闪记 FlashNote
 
 这个时代，你的灵感最重要!
 

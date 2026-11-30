@@ -25,8 +25,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -100,7 +101,7 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
  var query by rememberSaveable { mutableStateOf("") }
  var group by rememberSaveable { mutableStateOf("") }
  var trash by rememberSaveable { mutableStateOf(false) }
- var page by rememberSaveable { mutableStateOf(if(initialScreen in listOf("groups","me")) initialScreen else "notes") }
+ var page by rememberSaveable { mutableStateOf(if(initialScreen=="me") "me" else "notes") }
  var settings by rememberSaveable { mutableStateOf(initialScreen=="me") }
  var editing by rememberSaveable { mutableStateOf(false) }
  var editId by rememberSaveable { mutableStateOf("") }
@@ -213,7 +214,7 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
  fun save() {
   if (editorBusy) return
   val baseline=if(editId.isEmpty()) null else Note(editId,revision,title,editGroup,source,false,0,null)
-  model.save(baseline,title,source,editGroup) { keyboard?.hide(); editing=false; model.message="已保存到本机" }
+  model.save(baseline,title,source,editGroup) { keyboard?.hide(); editing=false }
  }
  fun commitRecording(copy: Boolean = false) {
   val token = model.recordingToken ?: return
@@ -251,25 +252,31 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
   }
  }
  BackHandler(enabled=editing || page!="notes" || trash) { if(editing) close() else {settings=false;page="notes";trash=false} }
+ val createButtonSize = 68.dp
  Scaffold(
   containerColor=Paper,
   topBar={
-   Column(Modifier.statusBarsPadding()) {
+   Column(Modifier.background(Quiet).statusBarsPadding()) {
     Row(Modifier.fillMaxWidth().height(if (editing) 48.dp else 62.dp).padding(horizontal = if (editing) 8.dp else 20.dp), verticalAlignment = Alignment.CenterVertically) {
      if(editing) {
       IconButton(enabled=!model.busy,onClick={close()}) {LineIcon("back","返回")}
       var chooseGroup by remember {mutableStateOf(false)}
       Box {
-       Surface(onClick={chooseGroup=true},shape=RoundedCornerShape(6.dp),border=BorderStroke(1.dp,Edge),color=CardPaper) {
-        Row(Modifier.padding(horizontal=10.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {LineIcon("folder",modifier=Modifier.size(15.dp),color=Color((model.groups.find {it.id==editGroup}?.color ?: 0x245356) or 0xFF000000));Text(model.groups.find {it.id==editGroup}?.name ?: "默认",fontSize=13.sp);LineIcon("down",modifier=Modifier.size(12.dp))}
+       val current = model.groups.find { it.id == editGroup }
+       Box(Modifier.widthIn(max = 112.dp).heightIn(min = 48.dp).clickable { chooseGroup = true }, contentAlignment = Alignment.CenterStart) {
+        PaperTab(current?.name ?: "默认", current?.icon ?: "dot", current?.paperColor ?: Muted)
        }
-       DropdownMenu(expanded=chooseGroup,onDismissRequest={chooseGroup=false}) {model.groups.forEach {g -> DropdownMenuItem(text={Text(g.name)},onClick={editGroup=g.id;chooseGroup=false})}}
+       CategoryMenu(chooseGroup, { chooseGroup=false }) {
+        model.groups.forEach { g ->
+         CategoryMenuRow(g.name, g.icon, group=g, selected=g.id==editGroup, onClick={editGroup=g.id;chooseGroup=false})
+        }
+       }
       }
       BasicTextField(
        title, { title = it }, singleLine = true,
        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
        textStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = TextInk),
-       cursorBrush = SolidColor(Ink),
+       cursorBrush = SolidColor(ActionInk),
        decorationBox = { inner ->
         Box {
          if (title.isEmpty()) Text("标题", fontSize = 14.sp, color = Muted, maxLines = 1)
@@ -280,60 +287,93 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
       Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {if(!dirty && !model.busy) LineIcon("tick",modifier=Modifier.size(14.dp));Text(if(model.busy) "保存中…" else if(dirty) "未保存" else "已保存",fontSize=11.sp,color=Muted)}
       TextButton(enabled=!editorBusy,onClick={save()}) {Text("完成")}
      } else {
-      Text(if(settings) "我的" else if(page=="groups") "分组" else if(trash) "回收站" else "闪记",fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Bold,fontSize=26.sp,color=Ink)
-      Spacer(Modifier.weight(1f))
-      if(page=="groups" && !settings) TextButton(onClick={showGroup=true}) {LineIcon("plus",modifier=Modifier.size(17.dp));Text(" 新建分组")}
-      else if(!settings) {
+      if (settings) {
+       Text("我的",fontSize=21.sp,fontWeight=FontWeight.SemiBold,color=Ink)
+      } else {
+       val current = model.groups.find { it.id == group }
+       var expanded by remember { mutableStateOf(initialScreen == "groups") }
+       Box(Modifier.weight(1f)) {
+        Row(Modifier.heightIn(min=48.dp).clickable { expanded=true },verticalAlignment=Alignment.CenterVertically) {
+         androidx.compose.foundation.Image(
+          androidx.compose.ui.res.painterResource(R.drawable.ic_brand), null, Modifier.size(28.dp)
+         )
+         Spacer(Modifier.width(8.dp))
+         Text(if(trash) "回收站" else current?.name ?: "全部便签",modifier=Modifier.weight(1f,fill=false),
+          maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=21.sp,fontWeight=FontWeight.SemiBold,color=TextInk)
+         Spacer(Modifier.width(6.dp))
+         LineIcon("down","选择分类",Modifier.size(16.dp),Muted)
+        }
+        CategoryMenu(expanded, { expanded=false }) {
+         CategoryMenuRow("全部便签", "grid", selected=!trash && group.isEmpty(), onClick={group="";trash=false;expanded=false})
+         model.groups.forEach { g ->
+          CategoryMenuRow(g.name, g.icon, group=g, selected=!trash && group==g.id,
+           count=model.notes.count { !it.deleted && it.group==g.id }, onClick={group=g.id;trash=false;expanded=false})
+         }
+         HorizontalDivider(color=Edge)
+         CategoryMenuRow("新建分组","plus",onClick={expanded=false;showGroup=true})
+         CategoryMenuRow("回收站","trash",selected=trash,onClick={group="";trash=true;expanded=false})
+        }
+       }
        IconButton(enabled=!model.busy,onClick={if(model.account!=null) model.sync() else {settings=true;page="me"}},modifier=Modifier.size(44.dp)) {
         Box(contentAlignment=Alignment.Center) {
          LineIcon(if(model.synced) "cloud-check" else "cloud",when {model.syncing->"正在同步";model.account==null->"未登录，点击登录";model.syncFailed->"同步失败，点击重试";model.synced->"已同步，点击再次同步";else->"已登录，点击同步"},modifier=Modifier.size(23.dp),color=if(model.syncFailed) Color(0xFFB4473B) else if(model.account==null) Muted else Ink)
-         if(model.syncing) CircularProgressIndicator(Modifier.size(32.dp),color=Ink,strokeWidth=1.dp)
+         if(model.syncing) CircularProgressIndicator(Modifier.size(32.dp),color=ActionInk,strokeWidth=1.dp)
         }
        }
       }
      }
     }
-    if(model.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp),color=Ink)
+    if(model.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp),color=ActionInk)
    }
   },
-  bottomBar={ if(!editing) {
-   val showCreate = !settings && page == "notes" && !trash
-   Box(Modifier.fillMaxWidth().background(Paper).navigationBarsPadding()) {
-    Column(Modifier.padding(top = if (showCreate) 12.dp else 0.dp)) {
-     HorizontalDivider(color = Edge)
-     Row(Modifier.fillMaxWidth().height(56.dp).padding(end = if (showCreate) 68.dp else 0.dp),
-      verticalAlignment = Alignment.CenterVertically) {
-      listOf("notes" to "便签", "groups" to "分组", "me" to "我的").forEach { (key, label) ->
+  floatingActionButtonPosition = FabPosition.Center,
+  floatingActionButton = {
+   if (!editing) {
+    // Scaffold leaves 16 dp above the bar. Place the circle's center on its top edge.
+    FloatingActionButton(
+     onClick = { open(null) },
+     modifier = Modifier.offset(y = 16.dp + createButtonSize / 2).size(createButtonSize),
+     shape = CircleShape, containerColor = ActionInk, contentColor = CardPaper,
+     elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+    ) {
+     LineIcon("plus", "新建便签", Modifier.size(36.dp), CardPaper)
+    }
+   }
+  },
+  bottomBar = {
+   if (!editing) {
+    Column(Modifier.fillMaxWidth().background(Quiet).navigationBarsPadding()) {
+      HorizontalDivider(color = Edge)
+      Row(Modifier.fillMaxWidth().heightIn(min=48.dp).height(IntrinsicSize.Min).selectableGroup()) {
+       listOf("notes" to "便签", "me" to "我的").forEach { (key, label) ->
+        if (key == "me") Spacer(Modifier.width(72.dp))
        val selected = page == key
-       Column(Modifier.weight(1f).fillMaxHeight().clickable {
-        keyboard?.hide(); page = key; settings = key == "me"; trash = false
-       }, horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
-        LineIcon(when (key) { "notes" -> "note"; "groups" -> "folder"; else -> "user" },
-         label, color = if (selected) Ink else Muted, modifier = Modifier.size(21.dp))
-        Text(label, fontSize = 12.sp, color = if (selected) Ink else Muted,
+       Column(
+        Modifier.weight(1f).fillMaxHeight().selectable(selected = selected, role = Role.Tab) {
+         keyboard?.hide(); page = key; settings = key == "me"; trash = false
+        },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+       ) {
+        Box(Modifier.size(42.dp, 22.dp).background(
+         if (selected) Paper else Color.Transparent, RoundedCornerShape(12.dp)
+        ), contentAlignment = Alignment.Center) {
+         LineIcon(if (key=="notes") "note" else "user",
+          modifier = Modifier.size(20.dp), color = if (selected) ActionInk else Muted)
+        }
+        Text(label, fontSize = 12.sp, lineHeight = 16.sp, color = if (selected) ActionInk else Muted,
          fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
        }
       }
      }
     }
-    if (showCreate) {
-     FloatingActionButton(
-      onClick = { open(null) },
-      modifier = Modifier.align(Alignment.TopEnd).padding(end = 10.dp).size(48.dp),
-      shape = CircleShape,
-      containerColor = Ink,
-      contentColor = CardPaper,
-      elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
-     ) { LineIcon("plus", "新建便签", Modifier.size(25.dp), CardPaper) }
-    }
    }
-  }},
+  },
 ) { padding ->
   Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
    if(editing) {
     HorizontalDivider(color = Edge)
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
+    Column(Modifier.fillMaxWidth().weight(1f).background(CardPaper).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
      Spacer(Modifier.height(12.dp))
      val editedNote = model.notes.find { it.id == editId }
      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -386,41 +426,22 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
      }
     }
    } else if(settings) AccountSettings(model)
-   else if(page=="groups") {
-    LazyColumn(modifier=Modifier.weight(1f),contentPadding=PaddingValues(start=20.dp,end=20.dp,top=26.dp,bottom=20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-     items(model.groups,key={it.id}) {g ->
-      IndexPaper(Color(g.color or 0xFF000000),onClick={group=g.id;page="notes";trash=false}) {
-       Row(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=18.dp),verticalAlignment=Alignment.CenterVertically) {
-        LineIcon("folder",color=Color(g.color or 0xFF000000),modifier=Modifier.size(21.dp));Text(g.name,fontSize=18.sp,modifier=Modifier.padding(start=16.dp).weight(1f))
-        Text(model.notes.count {!it.deleted && it.group==g.id}.toString(),color=Muted);Spacer(Modifier.width(12.dp));LineIcon("right",modifier=Modifier.size(17.dp),color=Muted)
-       }
-      }
-     }
-    }
-    Column(Modifier.padding(horizontal=20.dp)) {HorizontalDivider(color=Edge);TextButton(onClick={trash=true;group="";page="notes"},modifier=Modifier.fillMaxWidth().height(56.dp)) {LineIcon("trash",color=Muted,modifier=Modifier.size(18.dp));Text("  回收站",color=Muted,fontSize=14.sp);Spacer(Modifier.weight(1f));LineIcon("right",modifier=Modifier.size(16.dp),color=Muted)}}
-   } else {
+   else {
     PaperSearch(query) {query=it}
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=10.dp),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
-     PaperChip(if(trash) "回收站" else "全部",group.isEmpty()) {group=""}
-     if(!trash) model.groups.forEach {g -> PaperChip(g.name,group==g.id) {group=g.id}}
-     if(trash) TextButton(onClick={trash=false}) {Text("返回便签")}
-    }
     val shown=model.notes.filter {it.deleted==trash && (trash || group.isEmpty() || it.group==group) && (it.title+"\n"+it.source).contains(query,ignoreCase=true)}
-    LazyColumn(modifier=Modifier.weight(1f),contentPadding=PaddingValues(start=20.dp,end=20.dp,top=4.dp,bottom=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-     if(shown.isEmpty()) item {Column(Modifier.fillMaxWidth().padding(top=70.dp),horizontalAlignment=Alignment.CenterHorizontally) {LineIcon("note",color=Muted.copy(alpha=.55f),modifier=Modifier.size(28.dp));Text(if(trash) "回收站是空的" else if(query.isNotEmpty()) "没有找到相关便签" else "暂无便签",fontSize=16.sp,modifier=Modifier.padding(top=14.dp));Text(if(trash) "恢复的便签会回到原分组" else "点击 ＋ 新建便签",fontSize=13.sp,color=Muted,modifier=Modifier.padding(top=8.dp))}}
+    LazyColumn(modifier=Modifier.weight(1f),contentPadding=PaddingValues(start=20.dp,end=20.dp,top=8.dp,bottom=32.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+     if(shown.isEmpty()) item {Column(Modifier.fillMaxWidth().padding(top=70.dp),horizontalAlignment=Alignment.CenterHorizontally) {LineIcon("note",color=Muted.copy(alpha=.55f),modifier=Modifier.size(28.dp));Text(if(trash) "回收站是空的" else if(query.isNotEmpty()) "没有找到相关便签" else "暂无便签",fontSize=16.sp,modifier=Modifier.padding(top=14.dp))}}
      items(shown,key={it.id}) {n ->
       val category=model.groups.find {it.id==n.group}
       var menu by remember {mutableStateOf(false)}
       Surface(
        onClick = { if (!trash && !model.busy) open(n) },
        modifier = Modifier.fillMaxWidth(),
-       color = CardPaper, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, Edge),
+       color = CardPaper, shape = NoteShape, border = BorderStroke(1.dp, Edge), shadowElevation = 1.dp,
       ) {
-       Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-         Box(Modifier.size(width = 3.dp, height = 16.dp)
-          .background(Color((category?.color ?: 0x245356) or 0xFF000000), RoundedCornerShape(1.dp)))
-         Text(category?.name ?: "默认", Modifier.padding(start = 8.dp).weight(1f), color = Muted, fontSize = 13.sp)
+       Column {
+        Row(Modifier.fillMaxWidth().padding(end=8.dp),verticalAlignment = Alignment.CenterVertically) {
+         Box(Modifier.weight(1f)) { PaperTab(category?.name ?: "默认", category?.icon ?: "dot", category?.paperColor ?: Muted) }
          Text(SimpleDateFormat("MM/dd", Locale.CHINA).format(Date(n.created)), color = Muted, fontSize = 11.sp)
          Box {
           IconButton(onClick = { menu = true }, modifier = Modifier.size(28.dp)) {
@@ -440,7 +461,7 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
           }
          }
         }
-        Spacer(Modifier.height(8.dp))
+        Column(Modifier.padding(start=20.dp,end=20.dp,top=8.dp,bottom=14.dp)) {
         if (n.title.isNotBlank()) {
          Text(n.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
           overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 6.dp))
@@ -468,6 +489,7 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
          val cloud=model.notes.find {it.id==n.conflict}
          if(cloud!=null) Row {listOf("local" to "保留本地","cloud" to "保留云端","both" to "保留两份").forEach {(choice,label) -> TextButton(enabled=!model.busy,onClick={model.send(JSONObject().put("op","resolve").put("id",n.id).put("revision",n.revision).put("cloud_revision",cloud.revision).put("choice",choice))}) {Text(label,fontSize=11.sp)}}}
         }
+        }
        }
       }
      }
@@ -475,6 +497,7 @@ private const val DEFAULT_GROUP="00000000-0000-0000-0000-000000000000"
    }
   }
  }
+
 
  if(showGroup) AlertDialog(onDismissRequest={showGroup=false},title={Text("新建分组")},text={Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
   OutlinedTextField(groupName,{groupName=it},label={Text("名称")},singleLine=true)
@@ -538,7 +561,7 @@ private fun RowScope.EditorToolbarButton(
    dismissButton={TextButton(onClick={revealed=null}) {Text("关闭")}})
  }
  var password by remember { mutableStateOf("") }
- Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(20.dp)) {
+ Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start=20.dp,end=20.dp,top=16.dp,bottom=16.dp),verticalArrangement=Arrangement.spacedBy(20.dp)) {
   Surface(shape=RoundedCornerShape(8.dp),color=CardPaper,border=BorderStroke(1.dp,Edge)) {
    Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {LineIcon(if(model.synced) "cloud-check" else "cloud",modifier=Modifier.size(25.dp));Text("账号与同步",fontSize=19.sp,fontWeight=FontWeight.SemiBold)}

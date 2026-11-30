@@ -684,7 +684,7 @@ impl View {
                     .child(
                         label_button(SharedString::from(format!("restore-{}", note.id)), "恢复")
                             .text_color(rgb(ACCENT))
-                            .bg(rgb(0xeee9e1))
+                            .bg(rgb(0xeeeeee))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 v.apply_batch(vec![nid.clone()], None, Some(false), cx);
                             })),
@@ -901,7 +901,7 @@ impl View {
                             .child(
                                 label_button("cleanup-storage", "清理到期历史与无引用附件")
                                     .text_color(rgb(ACCENT))
-                                    .bg(rgb(0xeee9e1))
+                                    .bg(rgb(0xeeeeee))
                                     .on_click(cx.listener(|v, _, _, cx| {
                                         if v.shared.borrow().sync_busy
                                             || v.archive_busy

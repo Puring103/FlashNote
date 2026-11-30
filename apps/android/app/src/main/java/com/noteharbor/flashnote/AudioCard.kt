@@ -14,7 +14,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +39,7 @@ internal fun AudioCard(
     val processing = transcribing || item.audioState == "Processing"
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = Color(0xFFF6F2E9),
+        color = Quiet,
         shape = RoundedCornerShape(6.dp),
         border = BorderStroke(1.dp, Edge),
     ) {
@@ -56,11 +55,11 @@ internal fun AudioCard(
                     enabled = !transcribing,
                     modifier = Modifier.size(44.dp),
                     shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Ink),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = ActionInk, contentColor = CardPaper),
                 ) {
                     LineIcon(if (playing) "stop" else "play",
                         if (playing) "停止播放" else if (item.audioBlock != null) "播放录音" else "播放 ${item.name}",
-                        color = Paper)
+                        color = LocalContentColor.current)
                 }
                 if (item.audioBlock == null) {
                     Text(item.name, Modifier.weight(1f), fontSize = 14.sp, color = TextInk)
@@ -70,14 +69,14 @@ internal fun AudioCard(
                         val width = (stride * 0.5f).coerceAtMost(2.dp.toPx())
                         peaks.forEachIndexed { index, peak ->
                             val height = (3f + peak * 23f).dp.toPx()
-                            drawRoundRect(Ink, Offset(index * stride, (size.height - height) / 2),
+                            drawRoundRect(ActionInk, Offset(index * stride, (size.height - height) / 2),
                                 Size(width, height), CornerRadius(width / 2))
                         }
                     }
                     val seconds = item.durationMs / 1000
                     Text(String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60),
                         fontSize = 14.sp, color = TextInk)
-                    if (processing) CircularProgressIndicator(Modifier.size(20.dp), color = Ink, strokeWidth = 2.dp)
+                    if (processing) CircularProgressIndicator(Modifier.size(20.dp), color = ActionInk, strokeWidth = 2.dp)
                     else QuietAction(if (expanded) "down" else "right", if (expanded) "收起转写" else "展开转写", onClick = onExpand)
                 }
             }

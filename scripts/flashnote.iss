@@ -12,6 +12,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 AppMutex=Local\Suojian-Local-Mutex
 CloseApplications=no
+SetupIconFile=..\assets\brand\flashnote.ico
 WizardStyle=modern
 OutputBaseFilename=FlashNote-{#Version}-windows-x64-setup
 OutputDir={#PackageOutput}

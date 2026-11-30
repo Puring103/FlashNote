@@ -78,22 +78,22 @@ fn main() -> anyhow::Result<()> {
             {
                 let theme = gpui_component::Theme::global_mut(cx);
                 theme.font_family = platform::UI_FONT.into();
-                theme.colors.primary = rgb(0x514940).into();
-                theme.colors.foreground = rgb(0x302d29).into();
-                theme.colors.background = rgb(0xebe7df).into();
-                theme.colors.popover = rgb(0xfffcf5).into();
-                theme.colors.popover_foreground = rgb(0x302d29).into();
-                theme.colors.border = rgb(0xd8d2c8).into();
-                theme.colors.primary_hover = rgb(0x655b50).into();
-                theme.colors.primary_active = rgb(0x403a34).into();
-                theme.colors.accent = rgb(0xe4dfd6).into();
+                theme.colors.primary = rgb(0x285678).into();
+                theme.colors.foreground = rgb(0x29251f).into();
+                theme.colors.background = rgb(0xeee8db).into();
+                theme.colors.popover = rgb(0xfffcf4).into();
+                theme.colors.popover_foreground = rgb(0x29251f).into();
+                theme.colors.border = rgb(0xcfc5b4).into();
+                theme.colors.primary_hover = rgb(0x35698e).into();
+                theme.colors.primary_active = rgb(0x1d415c).into();
+                theme.colors.accent = rgb(0xe8e1d4).into();
                 theme.colors.accent_foreground = theme.colors.foreground;
                 theme.colors.list_hover = theme.colors.accent;
-                theme.colors.list_active = rgb(0xe2dacf).into();
+                theme.colors.list_active = rgb(0xdce7ee).into();
                 theme.colors.list_active_border = theme.colors.primary;
                 theme.colors.ring = theme.colors.primary;
-                theme.colors.selection = rgba(0x51494030).into();
-                theme.colors.caret = rgb(0x514940).into();
+                theme.colors.selection = rgba(0x28567830).into();
+                theme.colors.caret = rgb(0x285678).into();
             }
             #[cfg(windows)]
             let desktop = desktop_windows::Desktop::start(instance, &shared, cx);

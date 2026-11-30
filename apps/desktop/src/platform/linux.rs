@@ -58,6 +58,13 @@ pub fn set_start_on_login(enabled: bool) -> Result<()> {
         };
     }
 
+    let dirs = directories::BaseDirs::new().context("无法定位图标目录")?;
+    let icon_dir = dirs.data_dir().join("icons/hicolor/scalable/apps");
+    fs::create_dir_all(&icon_dir)?;
+    let mut icon = tempfile::NamedTempFile::new_in(&icon_dir)?;
+    icon.write_all(include_bytes!("../../../../assets/brand/flashnote.svg"))?;
+    icon.persist(icon_dir.join("com.noteharbor.flashnote.svg"))?;
+
     let executable = std::env::current_exe()?;
     let executable = executable.to_str().context("程序路径不是有效的 UTF-8")?;
     anyhow::ensure!(
@@ -77,7 +84,7 @@ pub fn set_start_on_login(enabled: bool) -> Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(directory)?;
     writeln!(
         file,
-        "[Desktop Entry]\nType=Application\nName=FlashNote\nExec=\"{executable}\" --center"
+        "[Desktop Entry]\nType=Application\nName=FlashNote\nIcon=com.noteharbor.flashnote\nExec=\"{executable}\" --center"
     )?;
     file.persist(&entry).context("无法保存登录启动配置")?;
     Ok(())

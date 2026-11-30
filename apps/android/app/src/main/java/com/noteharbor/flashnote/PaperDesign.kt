@@ -2,7 +2,11 @@ package com.noteharbor.flashnote
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,19 +21,22 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 
 // Match apps/desktop/src/ui.rs exactly. No dynamic/system color substitution.
-internal val Paper=Color(0xFFF7F3EA)
-internal val Ink=Color(0xFF245356)
-internal val Edge=Color(0xFFD9D5CB)
-internal val CardPaper=Color(0xFFFBF8F1)
-internal val Muted=Color(0xFF68645E)
-internal val TextInk=Color(0xFF262723)
-internal val Quiet=Color(0xFFF0ECE3)
+internal val Paper=Color(0xFFEEE8DB)
+internal val Ink=Color(0xFF29251F)
+internal val ActionInk=Color(0xFF285678)
+internal val Edge=Color(0xFFCFC5B4)
+internal val CardPaper=Color(0xFFFFFCF4)
+internal val Muted=Color(0xFF625B50)
+internal val TextInk=Color(0xFF29251F)
+internal val Quiet=Color(0xFFF7F2E7)
 
 @Composable fun PaperTheme(content: @Composable () -> Unit) {
- MaterialTheme(colorScheme=lightColorScheme(primary=Ink,onPrimary=CardPaper,primaryContainer=Color(0xFFDDE7DF),onPrimaryContainer=Ink,
+ MaterialTheme(colorScheme=lightColorScheme(primary=ActionInk,onPrimary=CardPaper,primaryContainer=Color(0xFFDCE7EE),onPrimaryContainer=ActionInk,
   secondary=Ink,onSecondary=CardPaper,secondaryContainer=Quiet,onSecondaryContainer=TextInk,
-  tertiary=Ink,background=Paper,onBackground=TextInk,surface=CardPaper,onSurface=TextInk,
-  surfaceVariant=Quiet,onSurfaceVariant=Muted,surfaceTint=Color.Transparent,outline=Edge,outlineVariant=Edge),
+  tertiary=Color(0xFF8B591B),background=Paper,onBackground=TextInk,surface=CardPaper,onSurface=TextInk,
+  surfaceVariant=Quiet,onSurfaceVariant=Muted,
+  surfaceContainerLowest=CardPaper,surfaceContainerLow=Quiet,surfaceContainer=Quiet,
+  surfaceContainerHigh=CardPaper,surfaceContainerHighest=Paper,surfaceTint=Color.Transparent,outline=Edge,outlineVariant=Edge),
   typography=Typography(bodyLarge=TextStyle(fontFamily=FontFamily.SansSerif,fontSize=16.sp,lineHeight=25.sp),
    bodyMedium=TextStyle(fontFamily=FontFamily.SansSerif,fontSize=14.sp,lineHeight=22.sp),
    titleLarge=TextStyle(fontFamily=FontFamily.SansSerif,fontSize=22.sp,fontWeight=FontWeight.SemiBold),
@@ -80,7 +87,6 @@ internal val Quiet=Color(0xFFF0ECE3)
   "ordered" -> R.drawable.ic_ordered
   "quote" -> R.drawable.ic_quote
   "code" -> R.drawable.ic_code
-  "brand" -> R.drawable.ic_brand
   "user" -> R.drawable.ic_user
   "cloud-check" -> R.drawable.ic_cloud_check
   "cloud" -> R.drawable.ic_cloud
@@ -96,26 +102,72 @@ internal val Quiet=Color(0xFFF0ECE3)
 @Composable internal fun PaperSearch(value: String,onChange: (String)->Unit) {
  val focus = remember { FocusRequester() }
  val keyboard = LocalSoftwareKeyboardController.current
- Surface(shape=RoundedCornerShape(13.dp),color=Quiet.copy(alpha=.45f),border=BorderStroke(1.dp,Edge),modifier=Modifier.fillMaxWidth().padding(horizontal=20.dp)) {
+ Surface(shape=RoundedCornerShape(6.dp),color=CardPaper,border=BorderStroke(1.dp,Edge),modifier=Modifier.fillMaxWidth().padding(horizontal=20.dp)) {
   Row(Modifier.heightIn(min=40.dp).padding(horizontal=14.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
    LineIcon("search", "搜索便签", Modifier.size(18.dp).clickable { focus.requestFocus(); keyboard?.show() }, Muted)
-   BasicTextField(value,onChange,singleLine=true,textStyle=TextStyle(fontSize=14.sp,color=TextInk),cursorBrush=SolidColor(Ink),modifier=Modifier.weight(1f).focusRequester(focus),decorationBox={inner -> if(value.isEmpty()) Text("搜索便签",fontSize=14.sp,color=Muted);inner()})
+   BasicTextField(value,onChange,singleLine=true,textStyle=TextStyle(fontSize=14.sp,color=TextInk),cursorBrush=SolidColor(ActionInk),modifier=Modifier.weight(1f).focusRequester(focus),decorationBox={inner -> if(value.isEmpty()) Text("搜索便签",fontSize=14.sp,color=Muted);inner()})
   }
  }
 }
-@Composable internal fun PaperChip(label: String,selected: Boolean,onClick: () -> Unit) {
- Box(Modifier.heightIn(min=44.dp).clickable(onClick=onClick),contentAlignment=Alignment.Center) {
-  Surface(shape=RoundedCornerShape(18.dp),color=if(selected) Ink else Color.Transparent,border=if(selected) null else BorderStroke(1.dp,Edge)) {
-   Text(label,modifier=Modifier.padding(horizontal=20.dp,vertical=6.dp),fontSize=14.sp,lineHeight=20.sp,color=if(selected) CardPaper else TextInk,fontWeight=if(selected) FontWeight.Medium else FontWeight.Normal)
+private val PaperCorner = 5.dp
+
+@Composable internal fun PaperTab(label: String, icon: String, color: Color) {
+ val cornerPx = with(LocalDensity.current) { PaperCorner.toPx() }
+ val shape = remember(cornerPx) {
+  GenericShape { size, _ ->
+   val shoulder = size.height * .18f
+   val radius = cornerPx.coerceAtMost(minOf(size.width, size.height) / 2f)
+   moveTo(radius, 0f)
+   val right = size.width - shoulder
+   val slope = shoulder / size.height
+   lineTo(right, 0f)
+   val tipRadius = radius * .4f
+   lineTo(size.width - slope * tipRadius, size.height - tipRadius)
+   quadraticTo(size.width, size.height, size.width - tipRadius, size.height)
+   lineTo(0f, size.height)
+   lineTo(0f, radius)
+   arcTo(Rect(0f, 0f, radius * 2, radius * 2), 180f, 90f, false)
+   close()
   }
  }
-}
-@Composable internal fun IndexPaper(color: Color,onClick: () -> Unit,content: @Composable () -> Unit) {
- Box(Modifier.fillMaxWidth().padding(top=5.dp)) {
-  Surface(onClick=onClick,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(8.dp),color=CardPaper,border=BorderStroke(1.dp,Edge),shadowElevation=0.4.dp) {content()}
-  Canvas(Modifier.offset(y=(-4).dp).size(43.dp,9.dp)) {
-   val p=Path().apply {moveTo(0f,size.height);quadraticTo(0f,0f,size.height,0f);lineTo(size.width,0f);quadraticTo(size.width-3.dp.toPx(),size.height-1.dp.toPx(),size.width-9.dp.toPx(),size.height-1.dp.toPx());lineTo(7.dp.toPx(),size.height-1.dp.toPx());close()}
-   drawPath(p,color)
-  }
+ Row(
+  Modifier.widthIn(max = 172.dp).heightIn(min = 30.dp)
+   .background(lerp(CardPaper, color, .40f), shape)
+   .padding(start = 11.dp, end = 14.dp, top = 2.dp, bottom = 2.dp),
+  verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+ ) {
+  LineIcon(icon, modifier = Modifier.size(17.dp), color = TextInk)
+  Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, color = TextInk,
+   fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
  }
 }
+
+@Composable internal fun CategoryMenu(expanded: Boolean, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+ DropdownMenu(
+  expanded = expanded, onDismissRequest = dismiss, modifier = Modifier.width(196.dp),
+  shape = RoundedCornerShape(8.dp), containerColor = CardPaper, tonalElevation = 0.dp,
+  shadowElevation = 3.dp, border = BorderStroke(1.dp, Edge), content = content
+ )
+}
+
+@Composable internal fun CategoryMenuRow(
+ label: String, icon: String, onClick: () -> Unit, selected: Boolean = false,
+ group: Group? = null, count: Int? = null
+) {
+ Row(
+  Modifier.fillMaxWidth().background(if (selected) Quiet else CardPaper)
+   .clickable(onClick = onClick).heightIn(min = 40.dp).padding(horizontal = 10.dp),
+  verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
+ ) {
+  if (group == null) LineIcon(icon, modifier = Modifier.size(16.dp), color = Muted)
+  Box(Modifier.weight(1f)) {
+   if (group != null) PaperTab(label, icon, group.paperColor)
+   else Text(label, color = TextInk, fontSize = 14.sp)
+  }
+  if (count != null) Text(count.toString(), fontSize = 12.sp, color = Muted)
+  if (selected) LineIcon("tick", "已选中", Modifier.size(15.dp), ActionInk)
+ }
+}
+
+internal val NoteShape = RoundedCornerShape(PaperCorner)
+internal val Group.paperColor: Color get() = Color(color or 0xFF000000)

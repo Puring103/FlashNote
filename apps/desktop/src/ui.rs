@@ -25,12 +25,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PAPER: u32 = 0xebe7df;
-const INK: u32 = 0x302d29;
-const ACCENT: u32 = 0x514940;
-const LINE: u32 = 0xd8d2c8;
-const CARD: u32 = 0xfffcf5;
-const MUTED: u32 = 0x655f57;
+const PAPER: u32 = 0xeee8db;
+const INK: u32 = 0x29251f;
+const ACCENT: u32 = 0x285678;
+const LINE: u32 = 0xcfc5b4;
+const CARD: u32 = 0xfffcf4;
+const MUTED: u32 = 0x625b50;
 const SYNC_DEPLOYMENT_GUIDE: &str = "https://github.com/Puring103/FlashNote#%E8%87%AA%E5%BB%BA%E5%90%8C%E6%AD%A5%E6%9C%8D%E5%8A%A1%E5%99%A8";
 pub type Shared = Rc<RefCell<Runtime>>;
 pub struct Runtime {
@@ -454,17 +454,33 @@ pub struct View {
     prompted_conflict: Option<String>,
 }
 
+const BRAND_MARK_SIZE: f32 = 28.;
+const CENTER_HEADER_HEIGHT: f32 = 48.;
+const NOTE_HEADER_HEIGHT: f32 = 35.;
+const TAB_OVERLAP: f32 = 9.;
+const ACTIVE_TAB_GROWTH: f32 = 4.;
+
+fn tab_strip_width(widths: &[f32]) -> f32 {
+    if widths.is_empty() {
+        return 0.;
+    }
+    widths.iter().sum::<f32>() - (widths.len() - 1) as f32 * TAB_OVERLAP + ACTIVE_TAB_GROWTH
+}
+
 fn fitting_groups(widths: &[f32], available: f32) -> usize {
-    let total: f32 = widths.iter().map(|w| w + 8.).sum();
-    if total <= available {
+    if tab_strip_width(widths) <= available {
         return widths.len();
     }
     let budget = (available - 76.).max(0.);
-    let mut used = 0.;
+    let mut used = ACTIVE_TAB_GROWTH;
     widths
         .iter()
-        .take_while(|w| {
-            used += **w + 8.;
+        .enumerate()
+        .take_while(|(index, width)| {
+            used += **width;
+            if *index > 0 {
+                used -= TAB_OVERLAP;
+            }
             used <= budget
         })
         .count()
@@ -472,41 +488,113 @@ fn fitting_groups(widths: &[f32], available: f32) -> usize {
 
 /// The sloped paper edge is decorative; the enclosing control owns its hit area.
 fn group_tab(name: &str, symbol: &str, color: u32) -> Div {
+    paper_tab(name, group_icon(symbol), color, false, false, 1.)
+}
+
+fn paper_tab(
+    name: &str,
+    glyph: &'static str,
+    color: u32,
+    layered: bool,
+    active: bool,
+    scale: f32,
+) -> Div {
     let paper = rgb(CARD).blend(rgba((color << 8) | 0x65));
     div()
         .relative()
         .min_w_0()
         .max_w_full()
-        .h(px(24.))
+        .h(px(24. * scale))
         .flex()
         .items_center()
         .justify_center()
-        .gap(px(4.))
-        .px(px(10.))
-        .text_size(px(13.))
+        .gap(px(4. * scale))
+        .px(px(10. * scale))
+        .text_size(px(13. * scale))
         .text_color(rgb(INK))
         .child(
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, _| {
-                    let mut path = PathBuilder::fill();
-                    let shoulder = px(5.).min(bounds.size.width / 2.);
-                    path.move_to(bounds.origin + point(shoulder, px(0.)));
-                    path.line_to(bounds.top_right() - point(shoulder, px(0.)));
-                    path.line_to(bounds.bottom_right());
-                    path.line_to(bounds.bottom_left());
-                    path.close();
-                    if let Ok(path) = path.build() {
-                        window.paint_path(path, paper);
+                    let mut paint = |dx, dy, tint: Rgba| {
+                        let offset = point(px(dx), px(dy));
+                        let mut path = PathBuilder::fill();
+                        let shoulder = px(5. * scale).min(bounds.size.width / 2.);
+                        // Layered navigation tabs lean slightly on the left. Note labels meet the paper's square corner.
+                        let left_inset = if layered { shoulder * 0.6 } else { px(0.) };
+                        let top_left = bounds.origin + point(left_inset, px(0.)) + offset;
+                        let top_right = bounds.top_right() - point(shoulder, px(0.)) + offset;
+                        let radius = px(5.)
+                            .min(bounds.size.height / 2.)
+                            .min(bounds.size.width / 2.);
+                        let tip = radius * 0.4;
+                        let bottom_right = bounds.bottom_right() + offset;
+                        let left_slope = left_inset / bounds.size.height;
+                        let right_slope = shoulder / bounds.size.height;
+                        path.move_to(top_left + point(radius, px(0.)));
+                        path.line_to(top_right);
+                        path.line_to(bottom_right - point(tip * right_slope, tip));
+                        path.curve_to(bottom_right - point(tip, px(0.)), bottom_right);
+                        path.line_to(bounds.bottom_left() + offset);
+                        path.line_to(top_left + point(-radius * left_slope, radius));
+                        path.curve_to(top_left + point(radius, px(0.)), top_left);
+                        path.close();
+                        if let Ok(path) = path.build() {
+                            window.paint_path(path, tint);
+                        }
+                    };
+                    if layered {
+                        if active {
+                            paint(2., 0., rgba(0x382c2014));
+                        }
+                        paint(1., 0., rgba(if active { 0x382c2024 } else { 0x382c2010 }));
                     }
+                    paint(0., 0., paper);
                 },
             )
             .absolute()
             .inset_0()
             .size_full(),
         )
-        .child(icon(group_icon(symbol)).size(px(14.)).flex_shrink_0())
+        .child(icon(glyph).size(px(14. * scale)).flex_shrink_0())
         .child(div().truncate().child(name.to_owned()))
+}
+
+fn filter_tab(
+    id: impl Into<ElementId>,
+    name: &str,
+    glyph: &'static str,
+    color: u32,
+    active: bool,
+) -> Stateful<Div> {
+    let height = if active { 40. } else { 36. };
+    // Keep the paper anchored and lower the label slightly toward its visual center.
+    div().id(id).w_full().h(px(height)).cursor_pointer().child(
+        paper_tab(name, glyph, color, true, active, 1.)
+            .h_full()
+            .w_full()
+            .pb(px((CENTER_HEADER_HEIGHT - height) * 0.5))
+            .when(active, |d| {
+                d.text_size(px(14.)).font_weight(FontWeight::SEMIBOLD)
+            }),
+    )
+}
+
+fn panel_enter<E: IntoElement + Styled + 'static>(
+    panel: E,
+    id: impl Into<ElementId>,
+    reduced_motion: bool,
+) -> AnyElement {
+    if reduced_motion {
+        return panel.into_any_element();
+    }
+    panel
+        .with_animation(
+            id,
+            Animation::new(Duration::from_millis(155)).with_easing(ease_out_quint()),
+            |panel, progress| panel.opacity(0.42 + 0.58 * progress),
+        )
+        .into_any_element()
 }
 
 fn settings_heading(title: &'static str) -> Div {
@@ -528,7 +616,7 @@ fn button(id: impl Into<ElementId>, name: &'static str) -> Stateful<Div> {
         .rounded(px(4.))
         .cursor_pointer()
         .text_color(rgb(INK))
-        .hover(move |s| s.bg(rgb(if name == "close" { 0xf0ddd5 } else { 0xe4dfd6 })))
+        .hover(move |s| s.bg(rgb(if name == "close" { 0xf0ddd5 } else { 0xe8e1d4 })))
         .child(
             icon(name)
                 .size(px(if matches!(name, "minus" | "maximize" | "close") {
@@ -536,7 +624,6 @@ fn button(id: impl Into<ElementId>, name: &'static str) -> Stateful<Div> {
                 } else {
                     18.
                 }))
-                .when(name == "trash", |s| s.text_color(rgb(0xb4473b)))
                 .when(name == "play" || name == "pause" || name == "stop", |s| {
                     s.text_color(rgb(PAPER))
                 }),
@@ -550,7 +637,7 @@ fn label_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Sta
         .rounded(px(4.))
         .cursor_pointer()
         .text_sm()
-        .hover(|s| s.bg(rgb(0xe4dfd6)))
+        .hover(|s| s.bg(rgb(0xe8e1d4)))
         .child(label.into())
 }
 fn toggle_row(id: &'static str, label: &'static str, checked: bool) -> Stateful<Div> {
@@ -588,8 +675,8 @@ fn toggle_row(id: &'static str, label: &'static str, checked: bool) -> Stateful<
                 .flex()
                 .items_center()
                 .when(checked, |d| d.justify_end())
-                .bg(rgb(if checked { ACCENT } else { 0xcacbc4 }))
-                .child(div().size(px(14.)).rounded_full().bg(rgb(0xffffff))),
+                .bg(rgb(if checked { ACCENT } else { 0xbdbdbd }))
+                .child(div().size(px(14.)).rounded_full().bg(rgb(0xfffcf4))),
         )
 }
 
@@ -1474,6 +1561,7 @@ impl View {
             if playing { "stop" } else { "play" },
         )
         .bg(rgb(ACCENT))
+        .hover(|s| s.bg(rgb(0x35698e)))
         .text_color(rgb(PAPER))
         .rounded_full()
         .on_click(cx.listener(move |v, _, _, cx| {
@@ -1512,7 +1600,7 @@ impl View {
         let mut card = div()
             .border_1()
             .border_color(rgb(LINE))
-            .bg(rgb(0xf6f2e9))
+            .bg(rgb(0xf7f2e7))
             .rounded(px(6.))
             .child(row);
         let retry = bid.clone();
@@ -1592,7 +1680,11 @@ impl View {
                     input.update(cx,|s,cx|{s.set_value(initial.clone(),w,cx);s.focus(w,cx);});
                     v.transcript_edit=Some((bid_edit.clone(),input));cx.notify();
                 }))));
-                card = card.child(transcript);
+                card = card.child(panel_enter(
+                    transcript,
+                    SharedString::from(format!("transcript-enter-{bid}")),
+                    self.shared.borrow().store.settings.reduced_motion,
+                ));
             }
         }
         card.into_any_element()
@@ -1897,7 +1989,7 @@ impl View {
                             .border_1()
                             .border_color(rgb(LINE))
                             .rounded(px(6.))
-                            .bg(rgb(0xf6f2e9))
+                            .bg(rgb(0xf7f2e7))
                             .items_center()
                             .cursor_pointer()
                             .child(icon("file"))
@@ -1985,48 +2077,33 @@ impl View {
         self.selection
             .retain(|id| notes.iter().any(|n| &n.id == id));
         let mut nav = div()
+            .h(px(CENTER_HEADER_HEIGHT))
             .flex()
             .items_center()
-            .gap(px(14.))
+            .gap(px(10.))
             .child(
                 div()
-                    .h(px(32.))
+                    .h(px(36.))
+                    .min_w(px(88.))
+                    .flex_shrink_0()
                     .flex()
                     .items_center()
+                    .gap(px(8.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(px(19.))
                     .window_control_area(WindowControlArea::Drag)
-                    .child(icon("brand").size(px(24.)).text_color(rgb(ACCENT))),
-            )
-            .child(
-                div()
-                    .mr(px(8.))
-                    .pr(px(16.))
-                    .border_r_1()
-                    .border_color(rgb(MUTED))
-                    .font_weight(FontWeight::BOLD)
-                    .text_size(px(22.))
-                    .window_control_area(WindowControlArea::Drag)
+                    .child(img("brand/flashnote.png").size(px(BRAND_MARK_SIZE)))
                     .child("闪记"),
             );
         let mut tabs = div()
             .id("group-tabs")
+            .h_full()
             .flex()
             .items_center()
             .gap_2()
             .flex_1()
             .min_w_0()
             .overflow_x_scroll();
-        tabs = tabs.child(
-            label_button("all", "全部")
-                .flex_shrink_0()
-                .when(self.group.is_none() && !self.trash, |d| {
-                    d.border_b_2().border_color(rgb(ACCENT))
-                })
-                .on_click(cx.listener(|v, _, _, cx| {
-                    v.group = None;
-                    v.trash = false;
-                    cx.notify();
-                })),
-        );
         let tab_widths: Vec<f32> = groups
             .iter()
             .map(|g| {
@@ -2046,45 +2123,82 @@ impl View {
                 ) + 44.
             })
             .collect();
-        let available = (f32::from(window.viewport_size().width) - 750.).max(0.);
+        let available = (f32::from(window.viewport_size().width) - 785.).max(0.);
         let visible_count = fitting_groups(&tab_widths, available);
+        let mut layers = Vec::with_capacity(visible_count + 2);
+        let mut active_layer = None;
+        let mut left = 0.;
+        let mut add_tab = |control: AnyElement, width: f32, active: bool| {
+            let growth = if active { ACTIVE_TAB_GROWTH } else { 0. };
+            let layer = div()
+                .absolute()
+                .left(px(left))
+                .bottom_0()
+                .w(px(width + growth))
+                .child(control);
+            left += width - TAB_OVERLAP;
+            if active {
+                active_layer = Some(layer);
+            } else {
+                layers.push(layer);
+            }
+        };
+        let all_active = self.group.is_none() && !self.trash;
+        let all = filter_tab("all", "全部", "grid", 0xbbad92, all_active).on_click(cx.listener(
+            |v, _, _, cx| {
+                v.group = None;
+                v.trash = false;
+                cx.notify();
+            },
+        ));
+        add_tab(all.into_any_element(), 72., all_active);
         for (g, tab_width) in groups.iter().zip(&tab_widths).take(visible_count) {
             let gid = g.id.clone();
             let edit_group = g.clone();
             let edit_view = cx.entity().downgrade();
-            tabs = tabs.child(
-                div()
-                    .id(SharedString::from(gid.clone()))
-                    .w(px(*tab_width))
-                    .h(px(36.))
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .hover(|d| d.bg(rgb(0xeee9e1)))
-                    .flex_shrink_0()
-                    .child(group_tab(&g.name, &g.icon, g.color))
-                    .when(!self.trash && self.group.as_ref() == Some(&gid), |d| {
-                        d.border_b_2().border_color(rgb(g.color))
-                    })
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        v.group = Some(gid.clone());
-                        v.trash = false;
-                        cx.notify();
-                    }))
-                    .context_menu(move |menu, window, cx| {
-                        if window.has_active_dialog(cx) {
-                            return menu;
-                        }
-                        let target = edit_view.clone();
-                        let group = edit_group.clone();
-                        menu.item(PopupMenuItem::new("编辑分类").on_click(move |_, w, cx| {
-                            let _ = target
-                                .update(cx, |v, cx| v.group_dialog(Some(group.clone()), w, cx));
-                        }))
-                    }),
-            );
+            let active = !self.trash && self.group.as_ref() == Some(&gid);
+            let control = filter_tab(
+                SharedString::from(gid.clone()),
+                &g.name,
+                group_icon(&g.icon),
+                g.color,
+                active,
+            )
+            .on_click(cx.listener(move |v, _, _, cx| {
+                v.group = Some(gid.clone());
+                v.trash = false;
+                cx.notify();
+            }))
+            .context_menu(move |menu, window, cx| {
+                if window.has_active_dialog(cx) {
+                    return menu;
+                }
+                let target = edit_view.clone();
+                let group = edit_group.clone();
+                menu.item(PopupMenuItem::new("编辑分类").on_click(move |_, w, cx| {
+                    let _ = target.update(cx, |v, cx| v.group_dialog(Some(group.clone()), w, cx));
+                }))
+            });
+            add_tab(control.into_any_element(), *tab_width, active);
         }
+        let trash = filter_tab("trash-tab", "回收站", "trash", 0xbe9c8f, self.trash).on_click(
+            cx.listener(|v, _, _, cx| {
+                v.group = None;
+                v.trash = true;
+                cx.notify();
+            }),
+        );
+        add_tab(trash.into_any_element(), 86., self.trash);
+        // Paint left-hand sheets over their neighbours, then paint the selected sheet last.
+        tabs = tabs.child(
+            div()
+                .relative()
+                .flex_shrink_0()
+                .h_full()
+                .w(px(left + TAB_OVERLAP + ACTIVE_TAB_GROWTH))
+                .children(layers.into_iter().rev())
+                .children(active_layer),
+        );
         let menu_view = cx.entity().downgrade();
         if visible_count < groups.len() {
             tabs = tabs.child(
@@ -2092,7 +2206,8 @@ impl View {
                     .ghost()
                     .label("更多")
                     .child(icon("down").size(px(12.)))
-                    .dropdown_menu(move |mut menu, _, cx| {
+                    .dropdown_menu(move |menu, _, cx| {
+                        let mut menu = menu.check_side(gpui_component::Side::Right);
                         let Some(view) = menu_view.upgrade() else {
                             return menu;
                         };
@@ -2123,21 +2238,13 @@ impl View {
         tabs = tabs
             .child(
                 button("new-group", "plus")
+                    .text_color(rgb(MUTED))
                     .on_click(cx.listener(|v, _, w, cx| v.create_group_dialog(w, cx))),
-            )
-            .child(
-                button("trash-tab", "trash")
-                    .when(self.trash, |d| d.bg(rgb(0xe4dfd6)))
-                    .on_click(cx.listener(|v, _, _, cx| {
-                        v.group = None;
-                        v.trash = true;
-                        cx.notify();
-                    })),
             )
             .child(
                 div()
                     .flex_1()
-                    .h(px(38.))
+                    .h_full()
                     .window_control_area(WindowControlArea::Drag),
             );
         nav = nav
@@ -2145,6 +2252,7 @@ impl View {
             .child(
                 div()
                     .w(px(180.))
+                    .bg(rgb(CARD))
                     .flex_shrink_0()
                     .h(px(38.))
                     .border_1()
@@ -2164,7 +2272,7 @@ impl View {
             )
             .child(
                 button("new", "plus")
-                    .bg(rgb(0xe2dacf))
+                    .bg(rgb(0xdce7ee))
                     .on_click(cx.listener(|v, _, _, cx| v.new_note(cx))),
             );
         nav = nav.child(button("settings-center", "settings").on_click(cx.listener(
@@ -2189,25 +2297,12 @@ impl View {
                     .on_click(cx.listener(|_, _, w, _| w.remove_window())),
             );
         let top = div()
+            .bg(rgb(0xf7f2e7))
             .flex()
             .flex_col()
             .border_b_1()
             .border_color(rgb(LINE))
-            .child(
-                div()
-                    .w_full()
-                    .h(px(12.))
-                    .flex_shrink_0()
-                    .window_control_area(WindowControlArea::Drag),
-            )
-            .child(div().px(px(28.)).child(nav))
-            .child(
-                div()
-                    .w_full()
-                    .h(px(12.))
-                    .flex_shrink_0()
-                    .window_control_area(WindowControlArea::Drag),
-            );
+            .child(div().px(px(28.)).child(nav));
         let width: f32 = window.viewport_size().width.into();
         let cols = (((width - 56. + 18.) / 420.).round() as usize).max(1);
         let mut columns: Vec<Vec<AnyElement>> = (0..cols).map(|_| vec![]).collect();
@@ -2319,13 +2414,26 @@ impl View {
                     }
                 }))
                 .border_1()
-                .border_color(rgb(if selected { ACCENT } else { LINE }))
-                .rounded(px(8.))
-                .shadow_sm()
+                .border_color(rgb(LINE))
+                .rounded(px(5.))
+                .shadow(vec![
+                    BoxShadow {
+                        color: rgba(if selected { 0x392d2026 } else { 0x392d2010 }).into(),
+                        offset: point(px(0.), px(1.5)),
+                        blur_radius: px(1.5),
+                        spread_radius: px(0.),
+                    },
+                    BoxShadow {
+                        color: rgba(if selected { 0x392d2035 } else { 0x392d2012 }).into(),
+                        offset: point(px(0.), px(if selected { 7. } else { 1. })),
+                        blur_radius: px(if selected { 16. } else { 2. }),
+                        spread_radius: px(0.),
+                    },
+                ])
                 .bg(rgb(CARD))
                 .p(px(20.))
+                .pt_0()
                 .pb(px(8.))
-                .when(selected, |d| d.border_2().p(px(19.)).pb(px(7.)))
                 .flex()
                 .flex_col()
                 .gap(px(16.))
@@ -2335,7 +2443,9 @@ impl View {
                         .items_center()
                         .gap(px(10.))
                         .text_size(px(13.))
-                        .child(group_control)
+                        .ml(px(-21.))
+                        .mt(px(-1.))
+                        .child(div().h(px(32.)).flex().items_start().child(group_control))
                         .when(n.conflict_of.is_some() && !n.conflict_resolved, |d| {
                             d.child(
                                 div()
@@ -2568,7 +2678,15 @@ impl View {
             .flex()
             .flex_col()
             .child(top)
-            .child(feed)
+            .child(panel_enter(
+                feed,
+                SharedString::from(format!(
+                    "group-feed-{}-{}",
+                    self.trash,
+                    self.group.as_deref().unwrap_or("all")
+                )),
+                self.shared.borrow().store.settings.reduced_motion,
+            ))
             .when(self.multi, |d| d.child(self.batch_toolbar(&notes, cx)))
             .into_any_element()
     }
@@ -2820,7 +2938,7 @@ impl View {
                             LINE
                         }))
                         .bg(rgb(if chosen_icon.read(cx) == key {
-                            0xe2dacf
+                            0xdce7ee
                         } else {
                             CARD
                         }))
@@ -2958,16 +3076,34 @@ impl View {
         self.group_name.update(cx, |s, cx| s.focus(w, cx));
     }
     fn group_selector(&mut self, n: &Note, g: &Group, cx: &mut Context<Self>) -> AnyElement {
+        // The standalone header includes a one-pixel divider below the tab.
+        let height = if matches!(self.screen, Screen::Note(_)) && !self.embedded {
+            NOTE_HEADER_HEIGHT - 1.
+        } else {
+            30.
+        };
         let note_id = n.id.clone();
         let group_view = cx.entity().downgrade();
         Button::new(SharedString::from(format!("group-dropdown-{}", n.id)))
             .ghost()
-            .px(px(2.))
-            .child(group_tab(&g.name, &g.icon, g.color))
-            .child(icon("down").size(px(12.)).text_color(rgb(MUTED)))
-            .h(px(32.))
+            .px_0()
+            .border_0()
+            .rounded(px(0.))
+            .child(
+                paper_tab(
+                    &g.name,
+                    group_icon(&g.icon),
+                    g.color,
+                    false,
+                    false,
+                    height / 24.,
+                )
+                .font_weight(FontWeight::SEMIBOLD),
+            )
+            .h(px(height))
             .text_size(px(15.))
-            .dropdown_menu(move |mut menu, _, cx| {
+            .dropdown_menu(move |menu, _, cx| {
+                let mut menu = menu.check_side(gpui_component::Side::Right);
                 let Some(view) = group_view.upgrade() else {
                     return menu;
                 };
@@ -3039,7 +3175,7 @@ impl View {
             .unwrap_or(&groups[0]);
         let group_control = self.group_selector(&n, g, cx);
         let pin_button = button("pin-window", if self.pinned { "pin-filled" } else { "pin" })
-            .when(self.pinned, |d| d.bg(rgb(0xe2dacf)))
+            .when(self.pinned, |d| d.bg(rgb(0xdce7ee)))
             .on_click(cx.listener(|v, _, w, cx| {
                 let result = crate::platform::set_pinned(w, !v.pinned);
                 if result.is_ok() {
@@ -3051,13 +3187,14 @@ impl View {
         let mut header = div()
             .flex()
             .items_center()
-            .h(px(44.))
+            .h(px(NOTE_HEADER_HEIGHT))
             .flex_shrink_0()
-            .gap(px(6.))
-            .px(px(16.))
+            .gap(px(2.))
+            .pl_0()
+            .pr(px(14.))
             .border_b_1()
             .border_color(rgb(LINE))
-            .child(group_control)
+            .child(div().h_full().flex().items_start().child(group_control))
             .child(
                 div()
                     .id("note-header-drag")
@@ -3094,17 +3231,19 @@ impl View {
                 })),
             )
             .child(
-                button("note-trash", "trash").on_click(cx.listener(|v, _, w, cx| {
-                    if v.recorder.is_some() {
-                        v.shared.borrow_mut().status = "请先结束录音再删除便签".into();
-                        cx.notify();
-                        return;
-                    }
-                    v.flush(cx);
-                    if let Some(note) = v.current_note() {
-                        v.confirm_delete(note.id, w, cx);
-                    }
-                })),
+                button("note-trash", "trash")
+                    .text_color(rgb(0xb4473b))
+                    .on_click(cx.listener(|v, _, w, cx| {
+                        if v.recorder.is_some() {
+                            v.shared.borrow_mut().status = "请先结束录音再删除便签".into();
+                            cx.notify();
+                            return;
+                        }
+                        v.flush(cx);
+                        if let Some(note) = v.current_note() {
+                            v.confirm_delete(note.id, w, cx);
+                        }
+                    })),
             );
         header = header.child(button("close-note", "close").on_click(cx.listener(
             |v, _, w, cx| {
@@ -3264,21 +3403,6 @@ impl View {
             .size_full()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .id("note-top-drag")
-                    .w_full()
-                    .h(px(6.))
-                    .flex_shrink_0()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|v, _, w, cx| {
-                            let result = crate::platform::drag_window(w);
-                            v.result(result);
-                            cx.stop_propagation();
-                        }),
-                    ),
-            )
             .child(header)
             .child(
                 div()
@@ -3592,8 +3716,8 @@ impl View {
                         .child(
                             label_button("account-manage", "账号管理 / 修改密码")
                                 .border_1()
-                                .border_color(rgb(0xc9bfb2))
-                                .bg(rgb(0xeee9e1))
+                                .border_color(rgb(0xbebebe))
+                                .bg(rgb(0xeee8db))
                                 .text_color(rgb(ACCENT))
                                 .on_click({
                                     let issuer = config.issuer.clone();
@@ -3616,7 +3740,7 @@ impl View {
                             label_button("account-logout", "退出登录")
                                 .border_1()
                                 .border_color(rgb(LINE))
-                                .bg(rgb(0xf3eee5))
+                                .bg(rgb(0xf7f2e7))
                                 .text_color(rgb(0x8e4b3f))
                                 .on_click(cx.listener(|v, _, _, cx| {
                                     let mut runtime = v.shared.borrow_mut();
@@ -3972,7 +4096,7 @@ impl View {
             .h_full()
             .border_r_1()
             .border_color(rgb(LINE))
-            .bg(rgb(0xf2eee5))
+            .bg(rgb(0xf7f2e7))
             .px(px(12.))
             .py(px(20.))
             .flex()
@@ -3999,14 +4123,14 @@ impl View {
                     .rounded(px(5.))
                     .cursor_pointer()
                     .text_size(px(14.))
-                    .hover(|d| d.bg(rgb(0xe4dfd6)))
+                    .hover(|d| d.bg(rgb(0xe8e1d4)))
                     .text_color(rgb(if self.settings_tab == index {
                         ACCENT
                     } else {
                         MUTED
                     }))
                     .when(self.settings_tab == index, |d| {
-                        d.bg(rgb(0xe2dacf)).font_weight(FontWeight::SEMIBOLD)
+                        d.bg(rgb(0xdce7ee)).font_weight(FontWeight::SEMIBOLD)
                     })
                     .child(icon(glyph).size(px(17.)))
                     .child(title)
@@ -4026,6 +4150,7 @@ impl View {
             .child(
                 div()
                     .h(px(64.))
+                    .bg(rgb(0xf7f2e7))
                     .flex_shrink_0()
                     .px(px(24.))
                     .flex()
@@ -4073,7 +4198,11 @@ impl View {
                         .px(px(32.))
                         .pt(px(30.))
                         .pb(px(48.))
-                        .child(div().w_full().flex().justify_center().child(panel)),
+                        .child(panel_enter(
+                            div().w_full().flex().justify_center().child(panel),
+                            ("settings-pane", self.settings_tab),
+                            self.shared.borrow().store.settings.reduced_motion,
+                        )),
                 ),
             )
             .into_any_element()
@@ -4170,7 +4299,7 @@ impl Render for View {
                     div()
                         .px_3()
                         .py_1()
-                        .bg(rgb(0xe4dfd6))
+                        .bg(rgb(0xe8e1d4))
                         .text_xs()
                         .flex()
                         .items_center()
@@ -4302,7 +4431,7 @@ fn open_with_placement(
     let (width, height, title) = match &screen {
         Screen::Center => (1280., 850., "闪记"),
         Screen::Settings => (1100., 800., "闪记 · 设置"),
-        Screen::Note(_) => (420., 520., "闪记 · 便签"),
+        Screen::Note(_) => (392., 520., "闪记 · 便签"),
     };
     let window_size = size(px(width), px(height));
     #[cfg(windows)]
@@ -4514,7 +4643,7 @@ fn windows_list_header_drag_moves_the_native_window() {
                 };
                 let hits = [
                     (92., 32.),
-                    (540., 57.),
+                    (540., CENTER_HEADER_HEIGHT - 3.),
                     (width - 330., 32.),
                     (width - 44., 32.),
                 ]
@@ -4636,8 +4765,9 @@ mod media_regression_tests {
     }
     #[test]
     fn category_overflow_only_reserves_more_when_needed() {
-        assert_eq!(super::fitting_groups(&[80., 80.], 176.), 2);
-        assert_eq!(super::fitting_groups(&[80., 80.], 175.), 1);
+        assert_eq!(super::fitting_groups(&[80., 80.], 155.), 2);
+        assert_eq!(super::fitting_groups(&[74., 86.], 154.), 1);
+        assert_eq!(super::fitting_groups(&[80., 80.], 154.), 0);
         assert_eq!(super::fitting_groups(&[80.], 20.), 0);
         assert_eq!(super::fitting_groups(&[], 0.), 0);
     }

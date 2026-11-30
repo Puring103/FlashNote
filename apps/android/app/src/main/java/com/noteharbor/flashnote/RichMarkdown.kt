@@ -121,7 +121,7 @@ internal fun RichMarkdownField(
         onValueChange = { runCatching { part.update(it) }.onFailure { onError(it.message) } },
         visualTransformation = transformation,
         textStyle = bodyStyle,
-        cursorBrush = SolidColor(Ink),
+        cursorBrush = SolidColor(ActionInk),
         readOnly = readOnly,
         onTextLayout = { textLayout.value = it },
         modifier = Modifier.fillMaxWidth().focusRequester(part.focus)
@@ -135,7 +135,7 @@ internal fun RichMarkdownField(
                     .markdownDecoration(textLayout, onTask),
             ) {
                 if (placeholder && part.field.text.isEmpty()) {
-                    Text("记录…", style = bodyStyle, color = Color(0xFF8B877F))
+                    Text("记录…", style = bodyStyle, color = Color(0xFF666666))
                 }
                 inner()
             }
@@ -196,13 +196,13 @@ private fun Modifier.markdownDecoration(
             for (code in layout.annotations(CODE)) {
                 val top = layout.getLineTop(layout.getLineForOffset(code.start))
                 val bottom = layout.getLineBottom(layout.getLineForOffset(code.end - 1))
-                drawRect(Color(0xFFEEEAE2), Offset(0f, top), Size(size.width, bottom - top))
+                drawRect(Color(0xFFEFEFEF), Offset(0f, top), Size(size.width, bottom - top))
             }
         }
         drawContent()
         if (layout != null) {
             for (marker in layout.annotations(MARKER)) {
-                val label = textMeasurer.measure(marker.item, TextStyle(color = Ink, fontSize = 16.sp))
+                val label = textMeasurer.measure(marker.item, TextStyle(color = ActionInk, fontSize = 16.sp))
                 val inset = if (marker.item == "│") 14.dp.toPx() else 24.dp.toPx()
                 val bounds = layout.markerBounds(marker.start, inset, label.size.height.toFloat())
                 drawText(label, topLeft = bounds.topLeft)
@@ -212,13 +212,13 @@ private fun Modifier.markdownDecoration(
                 val bounds = layout.markerBounds(task.start, 24.dp.toPx(), edge)
                 val corners = CornerRadius(3.dp.toPx())
                 if (task.item.endsWith(":true")) {
-                    drawRoundRect(Ink, bounds.topLeft, bounds.size, corners)
+                    drawRoundRect(ActionInk, bounds.topLeft, bounds.size, corners)
                     val tick = Path().apply {
                         moveTo(bounds.left + edge * .20f, bounds.top + edge * .50f)
                         lineTo(bounds.left + edge * .40f, bounds.top + edge * .70f)
                         lineTo(bounds.left + edge * .80f, bounds.top + edge * .30f)
                     }
-                    drawPath(tick, Paper, style = Stroke(1.6.dp.toPx()))
+                    drawPath(tick, CardPaper, style = Stroke(1.6.dp.toPx()))
                 } else {
                     drawRoundRect(Muted, bounds.topLeft, bounds.size, corners, style = Stroke(1.dp.toPx()))
                 }
@@ -311,8 +311,8 @@ private class MarkdownLayout(private val blocks: JSONArray, private val syntax: 
                         fontWeight = if (heading > 0 || marks.optBoolean("bold")) FontWeight.Bold else null,
                         fontStyle = if (marks.optBoolean("italic")) FontStyle.Italic else null,
                         fontFamily = if (mono) FontFamily.Monospace else null,
-                        background = if (marks.optBoolean("code") && !code) Color(0xFFECE8DF) else Color.Unspecified,
-                        color = if (link || marks.optBoolean("image")) Ink else TextInk,
+                        background = if (marks.optBoolean("code") && !code) Color(0xFFEAEAEA) else Color.Unspecified,
+                        color = if (link || marks.optBoolean("image")) ActionInk else TextInk,
                         textDecoration = TextDecoration.combine(buildList {
                             if (link) add(TextDecoration.Underline)
                             if (marks.optBoolean("strike")) add(TextDecoration.LineThrough)

@@ -3,6 +3,11 @@ use std::borrow::Cow;
 pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        if path == "brand/flashnote.png" {
+            return Ok(Some(Cow::Borrowed(include_bytes!(
+                "../../../assets/brand/flashnote.png"
+            ))));
+        }
         // Component icons use canonical names; do not confuse Check with our checklist tool.
         if path.starts_with("icons/") {
             let bytes: &'static [u8] = match path {
@@ -95,7 +100,6 @@ impl AssetSource for Assets {
             "code" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16" fill="none" stroke="#000" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>"##,
             "bold" => include_bytes!("../../../assets/icons/lucide/bold.svg"),
             "italic" => include_bytes!("../../../assets/icons/lucide/italic.svg"),
-            "brand" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 4H16V17H3ZM8 8H21V21H8Z" fill="none" stroke="#000" stroke-width="1.6"/></svg>"##,
             _ => return Ok(None),
         };
         Ok(Some(Cow::Borrowed(bytes)))
