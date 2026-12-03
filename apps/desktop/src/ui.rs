@@ -4722,21 +4722,16 @@ fn windows_list_header_drag_moves_the_native_window() {
                     assert!(unsafe { ClientToScreen(hwnd, &mut point) }.as_bool());
                     point
                 };
-                let hits = [
-                    (92., 32.),
-                    (540., CENTER_HEADER_HEIGHT / 2.),
-                    (width - 330., 32.),
-                    (width - 44., 32.),
-                ]
-                .map(|(x, y)| send(WM_NCHITTEST, 0, screen(x, y)));
+                // Probe the brand and right-side controls. The position and size
+                // of the scrollable tab strip's drag area vary with the layout.
+                let hits = [(92., 32.), (width - 330., 32.), (width - 44., 32.)]
+                    .map(|(x, y)| send(WM_NCHITTEST, 0, screen(x, y)));
                 let bounds = || {
                     let mut bounds = RECT::default();
                     unsafe { GetWindowRect(hwnd, &mut bounds) }.unwrap();
                     bounds
                 };
                 let before = bounds();
-                // This point is in the fixed header area. The gap near the search
-                // box depends on the desktop's font metrics and viewport width.
                 let start = client(92., 32.);
                 let end = POINT {
                     x: start.x + 48,
@@ -4762,7 +4757,7 @@ fn windows_list_header_drag_moves_the_native_window() {
         });
     assert_eq!(
         rx.try_recv().unwrap(),
-        ([HTCAPTION, HTCAPTION, HTCLIENT, HTCLIENT], (48, 27), (0, 0))
+        ([HTCAPTION, HTCLIENT, HTCLIENT], (48, 27), (0, 0))
     );
 }
 
