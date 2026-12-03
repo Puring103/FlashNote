@@ -64,7 +64,7 @@ impl Desktop {
 
     pub fn poll(&self, shared: &ui::Shared, cx: &mut App) {
         if self.instance.activation_requested() {
-            ui::open_new(shared.clone(), cx);
+            ui::open_default_note(shared.clone(), cx);
         }
         if let Some(tray) = &self.tray {
             for event in tray_icon::menu::MenuEvent::receiver().try_iter() {

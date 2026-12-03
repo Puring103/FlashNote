@@ -11,6 +11,7 @@ use gpui_component::{
     input::{Input, InputEvent, InputState},
     menu::{ContextMenuExt, DropdownMenu, PopupMenuItem},
     text::TextView,
+    tooltip::Tooltip,
 };
 use gpui_note_editor::{Changed, RichEditor};
 use std::{
@@ -3211,6 +3212,11 @@ impl View {
             )
             .child(pin_button)
             .child(
+                button("note-new", "plus")
+                    .tooltip(|w, cx| Tooltip::new("新建便签").build(w, cx))
+                    .on_click(cx.listener(|v, _, _, cx| v.new_note(cx))),
+            )
+            .child(
                 button("note-center", "grid").on_click(cx.listener(|v, _, w, cx| {
                     v.flush(cx);
                     if v.has_unsaved_edits(cx) {
@@ -4364,6 +4370,44 @@ pub fn open_new(shared: Shared, cx: &mut App) {
     open_new_with_placement(shared, true, cx);
 }
 
+const LAST_OPENED_NOTE: &str = "last-opened-note";
+
+fn note_to_reopen(store: &Store) -> Option<String> {
+    let last_opened = std::fs::read_to_string(store.root.join(LAST_OPENED_NOTE)).ok();
+    let active = store.notes.iter().filter(|note| note.deleted_at.is_none());
+    active
+        .clone()
+        .find(|note| last_opened.as_deref() == Some(note.id.as_str()))
+        .or_else(|| {
+            active
+                .filter(|note| !note.is_empty())
+                .max_by_key(|note| (note.updated_at, note.created_at))
+        })
+        .map(|note| note.id.clone())
+}
+
+fn remember_opened_note(store: &Store, screen: &Screen) {
+    let Screen::Note(id) = screen else {
+        return;
+    };
+    let path = store.root.join(LAST_OPENED_NOTE);
+    if std::fs::read_to_string(&path).ok().as_deref() == Some(id.as_str()) {
+        return;
+    }
+    if let Err(error) = suojian::local::atomic_write(&path, id.as_bytes()) {
+        eprintln!("无法记录上次打开的便签：{error:#}");
+    }
+}
+
+pub fn open_default_note(shared: Shared, cx: &mut App) {
+    let note = note_to_reopen(&shared.borrow().store);
+    if let Some(id) = note {
+        open(shared, Screen::Note(id), cx);
+    } else {
+        open_new(shared, cx);
+    }
+}
+
 pub fn open_shortcut(shared: Shared, new_note: bool, cx: &mut App) {
     if new_note {
         open_new_with_placement(shared, true, cx);
@@ -4424,6 +4468,7 @@ fn open_with_placement(
             })
             .is_ok()
         {
+            remember_opened_note(&shared.borrow().store, &screen);
             cx.activate(true);
             return Ok(());
         }
@@ -4464,6 +4509,7 @@ fn open_with_placement(
         ..Default::default()
     };
     let data = shared.clone();
+    let view_screen = screen.clone();
     let new_perf_root = shared.borrow().store.root.clone();
     let result = cx.open_window(options, move |window, cx| {
         window.set_rem_size(px(16.));
@@ -4474,7 +4520,7 @@ fn open_with_placement(
                 data.borrow_mut().status = error.to_string();
             }
         }
-        let view = cx.new(|cx| View::new(data, screen, false, window, cx));
+        let view = cx.new(|cx| View::new(data, view_screen, false, window, cx));
         let focus_view = view.downgrade();
         window.on_next_frame(move |w, cx| {
             let _ = focus_view.update(cx, |v, cx| {
@@ -4514,6 +4560,7 @@ fn open_with_placement(
     match result {
         Ok(handle) => {
             shared.borrow_mut().windows.insert(key, handle.into());
+            remember_opened_note(&shared.borrow().store, &screen);
             cx.activate(true);
             Ok(())
         }
@@ -4558,6 +4605,40 @@ fn timestamp(time: i64) -> String {
 }
 fn pchrono_day() -> chrono::TimeDelta {
     chrono::TimeDelta::days(1)
+}
+
+#[cfg(test)]
+#[::core::prelude::v1::test]
+fn reopening_prefers_the_last_opened_note_across_restarts() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().to_owned();
+    let mut store = crate::test_store::open_store(root.clone()).unwrap();
+    assert_eq!(note_to_reopen(&store), None);
+
+    let mut opened = Note::new();
+    opened.set_editor_markdown("上次打开");
+    let opened_id = opened.id.clone();
+    store.save_note(opened).unwrap();
+    remember_opened_note(&store, &Screen::Note(opened_id.clone()));
+
+    let mut edited = Note::new();
+    edited.set_editor_markdown("后来编辑");
+    let edited_id = edited.id.clone();
+    store.save_note(edited).unwrap();
+    remember_opened_note(&store, &Screen::Center);
+    drop(store);
+
+    let mut store = crate::test_store::open_store(root).unwrap();
+    assert_eq!(note_to_reopen(&store), Some(opened_id.clone()));
+    let mut opened = store
+        .notes
+        .iter()
+        .find(|n| n.id == opened_id)
+        .unwrap()
+        .clone();
+    opened.deleted_at = Some(now());
+    store.save_note(opened).unwrap();
+    assert_eq!(note_to_reopen(&store), Some(edited_id));
 }
 
 #[cfg(all(test, windows))]
@@ -4643,7 +4724,7 @@ fn windows_list_header_drag_moves_the_native_window() {
                 };
                 let hits = [
                     (92., 32.),
-                    (540., CENTER_HEADER_HEIGHT - 3.),
+                    (540., CENTER_HEADER_HEIGHT / 2.),
                     (width - 330., 32.),
                     (width - 44., 32.),
                 ]

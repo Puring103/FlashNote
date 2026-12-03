@@ -102,7 +102,7 @@ fn main() -> anyhow::Result<()> {
             match (background, center) {
                 (true, _) if cfg!(windows) => {}
                 (true, _) | (_, true) => ui::open(shared.clone(), ui::Screen::Center, cx),
-                (false, false) => ui::open_new(shared.clone(), cx),
+                (false, false) => ui::open_default_note(shared.clone(), cx),
             }
             cx.spawn(async move |cx| {
                 loop {
