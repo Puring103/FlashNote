@@ -19,8 +19,8 @@ android {
   applicationId = "com.noteharbor.suojian"
   minSdk = 26
   targetSdk = 35
-  versionCode = 1400
-  versionName = "0.14.0"
+  versionCode = 1401
+  versionName = "0.14.1"
   ndk {
    abiFilters += selectedAbis
   }

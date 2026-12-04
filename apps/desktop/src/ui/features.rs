@@ -1,22 +1,27 @@
 use super::*;
-use gpui_component::Disableable;
+use gpui_component::{Disableable, notification::Notification};
+
+struct BatchNotice;
 
 impl View {
-    pub(super) fn undo_batch(&mut self, cx: &mut Context<Self>) {
+    fn undo_batch(
+        &mut self,
+        before: &[Note],
+        after: &[(String, String)],
+        cx: &mut Context<Self>,
+    ) -> bool {
         self.flush_cards(cx);
         if self.shared.borrow().dirty_editors.get() != 0 {
-            return;
+            return false;
         }
-        let Some((before, after)) = self.batch_undo.take() else {
-            return;
-        };
-        let result = self.shared.borrow_mut().store.undo_batch(&before, &after);
-        if result.is_ok() {
-            self.shared.borrow_mut().status = "已撤销批量操作".into();
+        let result = self.shared.borrow_mut().store.undo_batch(before, after);
+        let ok = result.is_ok();
+        if ok {
             self.shared.borrow_mut().generation += 1;
         }
         self.result(result);
         cx.notify();
+        ok
     }
 
     pub(super) fn refresh_storage(&mut self, cx: &mut Context<Self>) {
@@ -257,7 +262,7 @@ impl View {
             return;
         }
         if !deleted {
-            self.apply_batch(ids, None, Some(false), cx);
+            self.apply_batch(ids, None, Some(false), w, cx);
             return;
         }
         let target = cx.entity().downgrade();
@@ -274,9 +279,11 @@ impl View {
                         .cancel_text("取消")
                         .ok_variant(ButtonVariant::Danger),
                 )
-                .on_ok(move |_, _, cx| {
+                .on_ok(move |_, w, cx| {
                     target
-                        .update(cx, |v, cx| v.apply_batch(ids.clone(), None, Some(true), cx))
+                        .update(cx, |v, cx| {
+                            v.apply_batch(ids.clone(), None, Some(true), w, cx)
+                        })
                         .unwrap_or(false)
                 })
         });
@@ -286,6 +293,7 @@ impl View {
         ids: Vec<String>,
         group: Option<String>,
         deleted: Option<bool>,
+        w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         self.flush_cards(cx);
@@ -310,21 +318,49 @@ impl View {
         let ok = result.is_ok();
         self.result(result);
         if ok {
-            let after = self
-                .shared
-                .borrow()
-                .store
-                .notes
-                .iter()
-                .filter(|n| ids.contains(&n.id))
-                .map(|n| (n.id.clone(), n.revision.clone()))
-                .collect();
-            self.batch_undo = Some((before, after));
             self.multi = false;
             self.selection.clear();
-            let mut r = self.shared.borrow_mut();
-            r.generation += 1;
-            r.status = format!("已处理 {} 张便签", ids.len());
+            self.shared.borrow_mut().generation += 1;
+            if matches!(self.screen, Screen::Center) {
+                let after: Vec<_> = self
+                    .shared
+                    .borrow()
+                    .store
+                    .notes
+                    .iter()
+                    .filter(|n| ids.contains(&n.id))
+                    .map(|n| (n.id.clone(), n.revision.clone()))
+                    .collect();
+                let count = after.len();
+                let message = match deleted {
+                    Some(true) => format!("已将 {count} 张便签移入回收站"),
+                    Some(false) => format!("已恢复 {count} 张便签"),
+                    None => format!("已移动 {count} 张便签到所选分组"),
+                };
+                let undo = Rc::new((before, after));
+                let target = cx.entity().downgrade();
+                w.push_notification(
+                    Notification::success(message)
+                        .id::<BatchNotice>()
+                        .action(move |_, _, cx| {
+                            let undo = undo.clone();
+                            let target = target.clone();
+                            Button::new("undo-batch")
+                                .label("撤销")
+                                .ghost()
+                                .on_click(cx.listener(move |notice, _, w, cx| {
+                                    let (before, after) = undo.as_ref();
+                                    if target
+                                        .update(cx, |v, cx| v.undo_batch(before, after, cx))
+                                        .unwrap_or(false)
+                                    {
+                                        notice.dismiss(w, cx);
+                                    }
+                                }))
+                        }),
+                    cx,
+                );
+            }
         }
         cx.notify();
         ok
@@ -375,12 +411,13 @@ impl View {
                             for group in groups {
                                 let target = target.clone();
                                 menu = menu.item(PopupMenuItem::new(group.name).on_click(
-                                    move |_, _, cx| {
+                                    move |_, w, cx| {
                                         let _ = target.update(cx, |v, cx| {
                                             v.apply_batch(
                                                 v.selection.iter().cloned().collect(),
                                                 Some(group.id.clone()),
                                                 None,
+                                                w,
                                                 cx,
                                             );
                                         });
@@ -685,8 +722,8 @@ impl View {
                         label_button(SharedString::from(format!("restore-{}", note.id)), "恢复")
                             .text_color(rgb(ACCENT))
                             .bg(rgb(0xeeeeee))
-                            .on_click(cx.listener(move |v, _, _, cx| {
-                                v.apply_batch(vec![nid.clone()], None, Some(false), cx);
+                            .on_click(cx.listener(move |v, _, w, cx| {
+                                v.apply_batch(vec![nid.clone()], None, Some(false), w, cx);
                             })),
                     )
                     .child(

@@ -428,7 +428,6 @@ pub struct View {
     archive_busy: bool,
     include_trash: bool,
     storage_bytes: Option<(u64, u64)>,
-    batch_undo: Option<(Vec<Note>, Vec<(String, String)>)>,
     feed_scroll: ScrollHandle,
     content_width: f32,
     edit: EditSession,
@@ -797,7 +796,6 @@ impl View {
             archive_busy: false,
             include_trash: false,
             storage_bytes: None,
-            batch_undo: None,
             feed_scroll: ScrollHandle::new(),
             content_width: 376.,
             edit,
@@ -3295,7 +3293,7 @@ impl View {
             }
             content = content.child(links);
         }
-        if n.deleted_at.is_some() {
+        if n.deleted_at.is_some() && !n.is_empty() {
             content = content.child(
                 label_button("restore-note", "恢复便签")
                     .bg(rgb(ACCENT))
@@ -4240,6 +4238,11 @@ impl Render for View {
         };
         let status = self.shared.borrow().status.clone();
         let dialogs = Root::render_dialog_layer(window, cx);
+        let notifications = if matches!(self.screen, Screen::Center) {
+            Root::render_notification_layer(window, cx)
+        } else {
+            None
+        };
         div()
             .size_full()
             .bg(rgb(PAPER))
@@ -4311,12 +4314,6 @@ impl Render for View {
                         .items_center()
                         .gap_3()
                         .child(div().flex_1().child(status))
-                        .when(self.batch_undo.is_some(), |d| {
-                            d.child(
-                                label_button("undo-batch", "撤销批量操作")
-                                    .on_click(cx.listener(|v, _, _, cx| v.undo_batch(cx))),
-                            )
-                        })
                         .when(self.shared.borrow().dirty_editors.get() != 0, |d| {
                             d.child(label_button("retry-save", "重试保存").on_click(cx.listener(
                                 |v, _, _, cx| {
@@ -4327,6 +4324,7 @@ impl Render for View {
                         }),
                 )
             })
+            .children(notifications)
             .children(dialogs)
             .into_any_element()
     }
